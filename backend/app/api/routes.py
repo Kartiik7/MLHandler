@@ -1,17 +1,29 @@
 from typing import Any, Dict, Optional
 import asyncio
+import hmac
 import json
 import math
 import os
+import time
+from collections import defaultdict, deque
+from threading import Lock
 
 import pandas as pd
 from celery.result import AsyncResult
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from starlette.responses import JSONResponse
 
 from app.celery_app import celery_app
-from app.core.config import DOWNLOADS_DIR, MAX_UPLOAD_SIZE, TEMP_DIR
+from app.core.config import (
+    API_KEY,
+    DOWNLOADS_DIR,
+    MAX_UPLOAD_SIZE,
+    RATE_LIMIT_REQUESTS,
+    RATE_LIMIT_WINDOW_SECONDS,
+    REQUIRE_API_KEY,
+    TEMP_DIR,
+)
 from app.core.logger import get_logger
 from app.utils.file_utils import save_upload_with_uuid
 
@@ -19,6 +31,23 @@ router = APIRouter()
 logger = get_logger("api.routes")
 
 os.makedirs(DOWNLOADS_DIR, exist_ok=True)
+_upload_attempts: dict[str, deque[float]] = defaultdict(deque)
+_upload_rate_lock = Lock()
+
+
+def _authorize_upload(client_ip: str, provided_api_key: Optional[str]) -> None:
+    if REQUIRE_API_KEY:
+        if not API_KEY or not provided_api_key or not hmac.compare_digest(provided_api_key, API_KEY):
+            raise HTTPException(status_code=401, detail="Valid API key required")
+
+    now = time.monotonic()
+    with _upload_rate_lock:
+        attempts = _upload_attempts[client_ip]
+        while attempts and now - attempts[0] >= RATE_LIMIT_WINDOW_SECONDS:
+            attempts.popleft()
+        if len(attempts) >= RATE_LIMIT_REQUESTS:
+            raise HTTPException(status_code=429, detail="Upload rate limit exceeded")
+        attempts.append(now)
 
 
 def _sanitize_json(value: Any) -> Any:
@@ -35,14 +64,26 @@ def _sanitize_json(value: Any) -> Any:
 
 @router.post("/upload")
 async def upload_csv(
+    request: Request,
     file: UploadFile = File(...),
     config: str = Form("{}"),
     pipeline_yaml: Optional[str] = Form(None),
+    x_api_key: Optional[str] = Header(None),
 ) -> JSONResponse:
     """Accept CSV upload, enqueue Celery task, and return task_id immediately."""
-    allowed_types = {"text/csv", "application/csv", "text/plain"}
-    if file.content_type not in allowed_types and not (file.filename or "").lower().endswith(".csv"):
+    _authorize_upload(request.client.host if request.client else "unknown", x_api_key)
+    filename = file.filename or ""
+    allowed_types = {"text/csv", "application/csv", "application/vnd.ms-excel", "text/plain"}
+    if not filename.lower().endswith(".csv") or (
+        file.content_type and file.content_type not in allowed_types
+    ):
         raise HTTPException(status_code=400, detail="Uploaded file must be CSV")
+    if request.headers.get("content-length"):
+        try:
+            if int(request.headers["content-length"]) > MAX_UPLOAD_SIZE + 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Uploaded file too large")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header")
 
     if pipeline_yaml:
         from app.services.pipeline_config import parse_pipeline_yaml, pipeline_steps_to_config
@@ -56,7 +97,14 @@ async def upload_csv(
             raise HTTPException(status_code=400, detail=f"Invalid config JSON: {exc}")
 
     try:
-        file_bytes = await file.read()
+        chunks: list[bytes] = []
+        total_size = 0
+        while chunk := await file.read(1024 * 1024):
+            total_size += len(chunk)
+            if total_size > MAX_UPLOAD_SIZE:
+                raise HTTPException(status_code=413, detail="Uploaded file too large")
+            chunks.append(chunk)
+        file_bytes = b"".join(chunks)
     finally:
         await file.close()
 
@@ -65,14 +113,14 @@ async def upload_csv(
 
     file_path = save_upload_with_uuid(
         file_bytes,
-        original_filename=file.filename,
+        original_filename=filename,
         uploads_dir=TEMP_DIR,
     )
 
     try:
         from app.tasks import process_csv_task
 
-        task = process_csv_task.delay(file_path, file.filename or "upload.csv", config_dict)
+        task = process_csv_task.delay(file_path, filename, config_dict)
     except Exception as exc:
         try:
             os.remove(file_path)

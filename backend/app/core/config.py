@@ -14,15 +14,28 @@ BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 load_dotenv(os.path.join(BACKEND_ROOT, ".env"))
 
 # Runtime settings
-REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
-MAX_UPLOAD_SIZE = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50")) * 1024 * 1024
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
+MAX_UPLOAD_SIZE = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 DOWNLOADS_DIR = os.getenv("DOWNLOADS_DIR", "downloads")
 TEMP_DIR = os.getenv("TEMP_DIR", "app/temp/uploads")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 WORKERS = int(os.getenv("WORKERS", "1"))
-ALLOWED_ORIGINS = os.getenv(
-	"ALLOWED_ORIGINS", "http://frontend:5173"
-).split(",")
+ALLOWED_ORIGINS = [
+	origin.strip()
+	for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+	if origin.strip()
+]
+API_KEY = os.getenv("API_KEY", "")
+REQUIRE_API_KEY = os.getenv("REQUIRE_API_KEY", "false").lower() in {"1", "true", "yes"}
+RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10"))
+RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+DOWNLOADS_TTL_SECONDS = int(os.getenv("DOWNLOADS_TTL_SECONDS", str(7 * 24 * 60 * 60)))
+TASK_MAX_RETRIES = int(os.getenv("TASK_MAX_RETRIES", "3"))
+TASK_TIME_LIMIT_SECONDS = int(os.getenv("TASK_TIME_LIMIT_SECONDS", str(30 * 60)))
+TASK_SOFT_TIME_LIMIT_SECONDS = int(
+	os.getenv("TASK_SOFT_TIME_LIMIT_SECONDS", str(TASK_TIME_LIMIT_SECONDS - 60))
+)
 
 # Resolve relative paths from BACKEND_ROOT
 if not os.path.isabs(DOWNLOADS_DIR):
@@ -35,7 +48,7 @@ os.makedirs(DOWNLOADS_DIR, exist_ok=True)
 os.makedirs(TEMP_DIR, exist_ok=True)
 
 # Maximum allowed upload file size in megabytes
-MAX_FILE_SIZE: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
+MAX_FILE_SIZE: int = MAX_UPLOAD_SIZE_MB
 
 # Allowed file extensions (lowercase, without dots)
 ALLOWED_EXTENSIONS = ("csv",)

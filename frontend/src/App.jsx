@@ -8,6 +8,7 @@ import { ProgressBar } from './components/ProgressBar';
 import { useTaskProgress } from './hooks/useTaskProgress';
 import DataQualityDashboard from './components/DataQualityDashboard';
 import DatasetComparison from './components/DatasetComparison';
+import DatasetHistory from './components/DatasetHistory';
 import { API_BASE } from './config';
 import './App.css';
 
@@ -38,6 +39,7 @@ function App() {
 
   const [configMode, setConfigMode] = useState('simple');
   const [pipelineYaml, setPipelineYaml] = useState('');
+  const maxUploadBytes = 50 * 1024 * 1024;
 
   useEffect(() => {
     if (!result || !taskId) return;
@@ -81,12 +83,19 @@ function App() {
 
   const handleFileChange = (e) => {
     const selectedFile = e.target.files[0];
-    if (selectedFile && selectedFile.name.toLowerCase().endsWith('.csv')) {
+    if (!selectedFile) {
+      setFile(null);
+      return;
+    }
+    if (!selectedFile.name.toLowerCase().endsWith('.csv')) {
+      setFile(null);
+      setError('Only CSV files are supported. Please choose a file ending in .csv.');
+    } else if (selectedFile.size > maxUploadBytes) {
+      setFile(null);
+      setError('This CSV exceeds the 50 MiB upload limit.');
+    } else {
       setFile(selectedFile);
       setError('');
-    } else {
-      setFile(null);
-      setError('Please select a valid CSV file');
     }
   };
 
@@ -226,6 +235,9 @@ function App() {
           {error && <div className="status-message error">{error}</div>}
 
           <ProgressBar percent={progress.percent} stage={progress.stage} status={progress.status} />
+          {!report && !processing && !error && (
+            <p className="empty-state">Upload a CSV to see cleaning results and visualizations.</p>
+          )}
 
           {report && (
             <div className="report-section">
@@ -329,6 +341,12 @@ function App() {
             </div>
           )}
         </section>
+        <DatasetHistory onSelect={(selectedTaskId) => {
+          setError('');
+          setProcessing(true);
+          setStatus('Resuming task...');
+          setTaskId(selectedTaskId);
+        }} />
       </main>
     </div>
   );

@@ -31,17 +31,23 @@ REQUIRE_API_KEY = os.getenv("REQUIRE_API_KEY", "false").lower() in {"1", "true",
 RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "10"))
 RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
 DOWNLOADS_TTL_SECONDS = int(os.getenv("DOWNLOADS_TTL_SECONDS", str(7 * 24 * 60 * 60)))
+CLEANUP_INTERVAL_SECONDS = int(os.getenv("CLEANUP_INTERVAL_SECONDS", "3600"))
 TASK_MAX_RETRIES = int(os.getenv("TASK_MAX_RETRIES", "3"))
 TASK_TIME_LIMIT_SECONDS = int(os.getenv("TASK_TIME_LIMIT_SECONDS", str(30 * 60)))
 TASK_SOFT_TIME_LIMIT_SECONDS = int(
 	os.getenv("TASK_SOFT_TIME_LIMIT_SECONDS", str(TASK_TIME_LIMIT_SECONDS - 60))
 )
+LOGS_DIR = os.getenv("LOGS_DIR", "logs")
+LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(10 * 1024 * 1024)))
+LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT", "5"))
 
 # Resolve relative paths from BACKEND_ROOT
 if not os.path.isabs(DOWNLOADS_DIR):
 	DOWNLOADS_DIR = os.path.join(BACKEND_ROOT, DOWNLOADS_DIR)
 if not os.path.isabs(TEMP_DIR):
 	TEMP_DIR = os.path.join(BACKEND_ROOT, TEMP_DIR)
+if not os.path.isabs(LOGS_DIR):
+	LOGS_DIR = os.path.join(BACKEND_ROOT, LOGS_DIR)
 
 # Ensure directories exist at startup
 os.makedirs(DOWNLOADS_DIR, exist_ok=True)

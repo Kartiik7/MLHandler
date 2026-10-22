@@ -5,8 +5,7 @@ Example:
       --manage-compose --output benchmarks/results.md
 
 The API must be running with Redis and a worker pool. Peak memory is sampled
-from `docker stats` when --manage-compose is used; otherwise it is reported as
-N/A rather than estimated.
+from `docker stats` when available, or from local Celery process RSS.
 """
 from __future__ import annotations
 
@@ -17,8 +16,11 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
+
+import psutil
 
 
 DEFAULT_SIZES = [10_000, 100_000, 1_000_000, 5_000_000]
@@ -98,7 +100,16 @@ def sample_worker_memory(stop: threading.Event, result: dict) -> None:
                         multiplier, used = 1 / 1024, used[:-3]
                     peak = max(peak, int(float(used.strip()) * multiplier))
         except (OSError, subprocess.SubprocessError, ValueError):
-            pass
+            container_ids = []
+        if not container_ids:
+            try:
+                for process in psutil.process_iter(["name", "cmdline", "memory_info"]):
+                    command = " ".join(process.info.get("cmdline") or [])
+                    name = (process.info.get("name") or "").lower()
+                    if name in {"python.exe", "celery.exe"} and "app.celery_app" in command:
+                        peak = max(peak, process.info["memory_info"].rss / (1024 * 1024))
+            except (OSError, psutil.Error):
+                pass
         stop.wait(1)
     result["peak_memory_mib"] = round(peak, 1) if peak else None
 
@@ -142,7 +153,18 @@ def main() -> None:
     for workers in args.workers:
         for rows in args.sizes:
             print(f"benchmarking rows={rows} workers={workers}", flush=True)
-            results.append(run_case(args.api_url, rows, workers, args.manage_compose))
+            try:
+                results.append(run_case(args.api_url, rows, workers, args.manage_compose))
+            except (OSError, RuntimeError, urllib.error.HTTPError) as error:
+                results.append(
+                    {
+                        "rows": rows,
+                        "workers": workers,
+                        "seconds": "failed",
+                        "peak_memory_mib": "N/A",
+                        "error": str(error),
+                    }
+                )
 
     lines = [
         "# MLHandler pipeline benchmark",
@@ -152,10 +174,13 @@ def main() -> None:
         "| Rows | Celery workers | Time (s) | Peak worker memory (MiB) |",
         "|---:|---:|---:|---:|",
     ]
-    lines.extend(
-        f"| {item['rows']:,} | {item['workers']} | {item['seconds']:.2f} | {item['peak_memory_mib']} |"
-        for item in results
-    )
+    for item in results:
+        seconds = item["seconds"]
+        formatted_seconds = seconds if isinstance(seconds, str) else f"{seconds:.2f}"
+        lines.append(
+            f"| {item['rows']:,} | {item['workers']} | {formatted_seconds} | "
+            f"{item['peak_memory_mib']} |"
+        )
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {args.output}")
 

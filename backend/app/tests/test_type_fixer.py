@@ -1,7 +1,7 @@
 import pandas as pd
 import numpy as np
 
-from app.services.type_fixer import fix_types
+from app.services.type_fixer import apply_schema_based_type_fixes, convert_units, fix_types
 
 
 def test_unit_extraction_gb():
@@ -59,3 +59,31 @@ def test_convert_types_disabled():
 	assert stats["conversions"]["storage"]["action"] == "skipped"
 	assert fixed["storage"].iloc[0] == "8GB"  # unchanged
 	assert fixed["storage"].iloc[1] == "16GB"
+
+
+def test_schema_type_fix_and_unit_conversion():
+	df = pd.DataFrame({"memory": ["1024MB", "2GB"], "score": ["1", "2"]})
+	fixed, stats = apply_schema_based_type_fixes(
+		df,
+		{
+			"memory": {
+				"type": "numeric",
+				"pattern": r"(\d+\.?\d*)",
+				"unit": "GB",
+				"unit_standardization": True,
+			},
+			"score": {"type": "numeric"},
+		},
+	)
+	assert fixed["score"].tolist() == [1, 2]
+	assert stats["schema_based_conversions"]["memory"]["converted_count"] == 2
+
+
+def test_convert_units_without_matching_column_is_safe():
+	df = pd.DataFrame({"other": [1, 2]})
+	converted, stats = convert_units(
+		df,
+		{"missing": {"unit": "GB", "unit_standardization": True}},
+	)
+	assert converted.equals(df)
+	assert stats["unit_conversions"] == {}

@@ -34,3 +34,15 @@ def test_invalid_format_raises(tmp_path):
 
 	# Loader should report it tried encodings and include last error
 	assert "Failed to read CSV; tried encodings" in str(ei.value)
+
+
+def test_missing_file_raises(tmp_path):
+	with pytest.raises(ValueError, match="File not found"):
+		load_csv(str(tmp_path / "missing.csv"))
+
+
+def test_all_missing_csv_raises(tmp_path):
+	p = tmp_path / "missing-values.csv"
+	p.write_text("a,b\n,\n,", encoding="utf-8")
+	with pytest.raises(ValueError, match="only missing"):
+		load_csv(str(p))

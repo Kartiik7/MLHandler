@@ -10,6 +10,7 @@ This module only handles loading/validation — no cleaning logic.
 from typing import List, Optional, Tuple, Dict, Any
 import os
 import pandas as pd
+from app.core.config import CSV_READ_CHUNKSIZE, LARGE_FILE_THRESHOLD_BYTES
 
 
 def load_csv(path: str, encodings: Optional[List[str]] = None) -> Tuple[pd.DataFrame, Dict[str, Any]]:
@@ -31,6 +32,11 @@ def load_csv(path: str, encodings: Optional[List[str]] = None) -> Tuple[pd.DataF
 
 	if os.path.getsize(path) == 0:
 		raise ValueError("Uploaded file is empty")
+	if os.path.getsize(path) > LARGE_FILE_THRESHOLD_BYTES:
+		raise ValueError(
+			f"CSV exceeds the configured processing limit of "
+			f"{LARGE_FILE_THRESHOLD_BYTES // (1024 * 1024)} MB"
+		)
 
 	tried: List[str] = []
 	encs = list(encodings) if encodings else ["utf-8", "latin-1"]
@@ -38,7 +44,13 @@ def load_csv(path: str, encodings: Optional[List[str]] = None) -> Tuple[pd.DataF
 	for enc in encs:
 		tried.append(enc)
 		try:
-			df = pd.read_csv(path, encoding=enc, low_memory=False)
+			chunks = pd.read_csv(
+				path,
+				encoding=enc,
+				low_memory=False,
+				chunksize=CSV_READ_CHUNKSIZE,
+			)
+			df = pd.concat(chunks, ignore_index=True)
 		except UnicodeDecodeError as exc:
 			last_exc = exc
 			continue

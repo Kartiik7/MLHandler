@@ -5,6 +5,7 @@ import json
 import math
 import os
 import time
+import uuid
 from collections import defaultdict, deque
 from threading import Lock
 
@@ -27,14 +28,17 @@ from app.core.config import (
     UPLOAD_CHUNK_SIZE_BYTES,
 )
 from app.core.logger import get_logger
-from app.utils.file_utils import save_upload_with_uuid
+from app.services.storage import materialize, save_upload, storage, temporary_path
 
 router = APIRouter()
 logger = get_logger("api.routes")
 
-os.makedirs(DOWNLOADS_DIR, exist_ok=True)
 _upload_attempts: dict[str, deque[float]] = defaultdict(deque)
 _upload_rate_lock = Lock()
+
+
+def storage_path(key: str) -> str:
+    return materialize(key)
 
 
 def _authorize_upload(client_ip: str, provided_api_key: Optional[str]) -> None:
@@ -116,23 +120,20 @@ async def upload_csv(
     if len(file_bytes) > int(MAX_UPLOAD_SIZE):
         raise HTTPException(status_code=413, detail="Uploaded file too large")
 
-    file_path = save_upload_with_uuid(
-        file_bytes,
-        original_filename=filename,
-        uploads_dir=TEMP_DIR,
-    )
+    upload_key = f"uploads/{uuid.uuid4().hex}.csv"
+    save_upload(file_bytes, upload_key)
 
     try:
         from app.tasks import process_csv_task
 
-        task = process_csv_task.delay(file_path, filename, config_dict)
+        task = process_csv_task.delay(upload_key, filename, config_dict)
     except (OperationalError, ConnectionError, TimeoutError) as exc:
         try:
-            os.remove(file_path)
+            storage.delete(upload_key)
         except FileNotFoundError:
             pass
         except OSError as cleanup_exc:
-            logger.warning("Could not remove upload %s after enqueue failure: %s", file_path, cleanup_exc)
+            logger.warning("Could not remove upload %s after enqueue failure: %s", upload_key, cleanup_exc)
         logger.exception("Failed to enqueue processing task: %s", exc)
         raise HTTPException(status_code=503, detail="Task queue unavailable — is Redis running?")
 
@@ -156,7 +157,7 @@ async def download_file(task_id: str, format: str = "csv") -> FileResponse:
         return JSONResponse(status_code=400, content={"error": f"Unknown format: {format}"})
 
     filename, media_type, download_name = format_map[format]
-    path = os.path.join(DOWNLOADS_DIR, filename)
+    path = storage_path(filename)
     if not os.path.exists(path):
         return JSONResponse(status_code=404, content={"error": "File not found"})
 
@@ -233,7 +234,7 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
 @router.get("/lineage/{task_id}")
 async def get_lineage(task_id: str) -> JSONResponse:
     """Return lineage JSON generated for a processed task."""
-    lineage_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_lineage.json")
+    lineage_path = storage_path(f"{task_id}_lineage.json")
     if not os.path.exists(lineage_path):
         return JSONResponse(status_code=404, content={"error": "Lineage not found"})
 
@@ -244,7 +245,7 @@ async def get_lineage(task_id: str) -> JSONResponse:
 @router.get("/column-stats/{task_id}")
 async def column_stats(task_id: str) -> JSONResponse:
     """Analyze columns from a cleaned CSV and return statistics."""
-    csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
+    csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
         raise HTTPException(status_code=404, detail="Processed file not found")
 
@@ -255,7 +256,7 @@ async def column_stats(task_id: str) -> JSONResponse:
         raise HTTPException(status_code=500, detail=f"Failed to load CSV: {str(exc)}")
 
     semantic_types: Dict[str, str] = {}
-    report_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_report.json")
+    report_path = storage_path(f"{task_id}_report.json")
     if os.path.exists(report_path):
         try:
             with open(report_path, "r", encoding="utf-8") as fh:
@@ -363,7 +364,7 @@ async def column_histogram(task_id: str, column: str, bins: int = 10) -> JSONRes
             content={"error": "bins must be between 2 and 100"},
         )
 
-    csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
+    csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
         return JSONResponse(status_code=404, content={"error": "Processed file not found"})
 
@@ -490,7 +491,7 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
         )
 
     # ── Try loading pre-computed correlation from report JSON ─────────────────
-    report_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_report.json")
+    report_path = storage_path(f"{task_id}_report.json")
     if os.path.exists(report_path):
         try:
             with open(report_path, "r", encoding="utf-8") as fh:
@@ -516,7 +517,7 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
             logger.warning("Failed to load pre-computed correlation from report for task %s: %s", task_id, exc)
 
     # ── Load processed CSV ────────────────────────────────────────────────────
-    csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
+    csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
         return JSONResponse(status_code=404, content={"error": "Processed file not found"})
 
@@ -612,8 +613,8 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
 @router.get("/quality-score/{task_id}")
 async def get_quality_score(task_id: str) -> JSONResponse:
     """Calculate and return a Data Quality Score and sub-scores for a processed task."""
-    report_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_report.json")
-    csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
+    report_path = storage_path(f"{task_id}_report.json")
+    csv_path = storage_path(f"{task_id}.csv")
 
     if not os.path.exists(report_path) or not os.path.exists(csv_path):
         return JSONResponse(status_code=404, content={"error": "Processed dataset files not found"})
@@ -751,15 +752,12 @@ async def get_quality_score(task_id: str) -> JSONResponse:
 async def list_datasets() -> JSONResponse:
     """Scan DOWNLOADS_DIR for processed dataset reports and return a history list."""
     from datetime import datetime
-    if not os.path.exists(DOWNLOADS_DIR):
-        return JSONResponse(content=[])
-
     datasets = []
     try:
-        for filename in os.listdir(DOWNLOADS_DIR):
+        for filename in storage.list_keys():
             if filename.endswith("_report.json"):
                 task_id = filename[:-12]  # strip '_report.json'
-                report_path = os.path.join(DOWNLOADS_DIR, filename)
+                report_path = storage_path(filename)
                 
                 if os.path.exists(report_path):
                     try:
@@ -795,11 +793,11 @@ async def list_datasets() -> JSONResponse:
 async def compare_datasets(task_id_a: str, task_id_b: str) -> JSONResponse:
     """Compare two processed datasets and return a detailed delta report."""
     # Load A
-    report_path_a = os.path.join(DOWNLOADS_DIR, f"{task_id_a}_report.json")
-    csv_path_a = os.path.join(DOWNLOADS_DIR, f"{task_id_a}.csv")
+    report_path_a = storage_path(f"{task_id_a}_report.json")
+    csv_path_a = storage_path(f"{task_id_a}.csv")
     # Load B
-    report_path_b = os.path.join(DOWNLOADS_DIR, f"{task_id_b}_report.json")
-    csv_path_b = os.path.join(DOWNLOADS_DIR, f"{task_id_b}.csv")
+    report_path_b = storage_path(f"{task_id_b}_report.json")
+    csv_path_b = storage_path(f"{task_id_b}.csv")
 
     if not all(os.path.exists(p) for p in (report_path_a, csv_path_a, report_path_b, csv_path_b)):
         return JSONResponse(status_code=404, content={"error": "One or both datasets were not found in history"})
@@ -1074,7 +1072,7 @@ async def detect_outliers(payload: dict) -> JSONResponse:
     if not task_id:
         return JSONResponse(status_code=400, content={"error": "task_id required"})
 
-    csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
+    csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
         return JSONResponse(status_code=404, content={"error": "Processed file not found"})
 
@@ -1106,7 +1104,7 @@ async def remove_outliers_endpoint(payload: dict) -> JSONResponse:
     if columns is not None and not isinstance(columns, list):
         return JSONResponse(status_code=400, content={"error": "columns must be a list"})
 
-    csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
+    csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
         return JSONResponse(status_code=404, content={"error": "File not found"})
 
@@ -1127,8 +1125,10 @@ async def remove_outliers_endpoint(payload: dict) -> JSONResponse:
     else:
         cleaned_df = df.copy()
 
-    output_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_no_outliers.csv")
+    output_path = temporary_path(".csv")
     cleaned_df.to_csv(output_path, index=False)
+    with open(output_path, "rb") as output_file:
+        storage.put_bytes(f"{task_id}_no_outliers.csv", output_file.read())
 
     return JSONResponse(
         content={
@@ -1143,7 +1143,7 @@ async def remove_outliers_endpoint(payload: dict) -> JSONResponse:
 @router.get("/download-outlier-cleaned/{task_id}")
 async def download_outlier_cleaned(task_id: str) -> FileResponse:
     """Download CSV generated by the outlier-removal endpoint."""
-    path = os.path.join(DOWNLOADS_DIR, f"{task_id}_no_outliers.csv")
+    path = storage_path(f"{task_id}_no_outliers.csv")
     if not os.path.exists(path):
         return JSONResponse(status_code=404, content={"error": "Not found"})
 

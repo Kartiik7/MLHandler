@@ -18,8 +18,18 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
 MAX_UPLOAD_SIZE = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 UPLOAD_CHUNK_SIZE_BYTES = int(os.getenv("UPLOAD_CHUNK_SIZE_BYTES", str(1024 * 1024)))
+LARGE_FILE_THRESHOLD_BYTES = int(
+	os.getenv("LARGE_FILE_THRESHOLD_BYTES", str(500 * 1024 * 1024))
+)
+CSV_READ_CHUNKSIZE = int(os.getenv("CSV_READ_CHUNKSIZE", "100000"))
 DOWNLOADS_DIR = os.getenv("DOWNLOADS_DIR", "downloads")
 TEMP_DIR = os.getenv("TEMP_DIR", "app/temp/uploads")
+STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").lower()
+S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")
+S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "")
+S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "")
+S3_BUCKET = os.getenv("S3_BUCKET", "mlhandler")
+S3_REGION = os.getenv("S3_REGION", "us-east-1")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 WORKERS = int(os.getenv("WORKERS", "1"))
 ALLOWED_ORIGINS = [

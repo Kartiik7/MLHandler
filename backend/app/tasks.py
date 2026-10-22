@@ -14,14 +14,14 @@ from celery import current_task
 from celery.exceptions import SoftTimeLimitExceeded
 
 from app.celery_app import celery_app
-from app.core.config import DOWNLOADS_DIR, DOWNLOADS_TTL_SECONDS, TASK_MAX_RETRIES
+from app.core.config import DOWNLOADS_DIR, DOWNLOADS_TTL_SECONDS, TASK_MAX_RETRIES, TEMP_DIR
 from app.core.logger import get_logger
 from app.services.lineage import LineageTracker
 from app.utils.file_utils import cleanup_old_files
+from app.services.storage import storage, temporary_path
 
 logger = get_logger("app.tasks")
 
-os.makedirs(DOWNLOADS_DIR, exist_ok=True)
 
 _ILLEGAL_EXCEL_CHARS_RE = re.compile(r"[\x00-\x08\x0B-\x0C\x0E-\x1F]")
 _EXCEL_MAX_CELL_LEN = 32767
@@ -44,13 +44,13 @@ def _make_serializable(obj: Any) -> Any:
     if hasattr(obj, "item"):
         try:
             obj = obj.item()
-        except (ImportError, AttributeError):
-            logger.warning("Task %s could not load default encodings", self.request.id)
+        except (AttributeError, ValueError):
+            pass
 
     if hasattr(obj, "isoformat"):
         try:
             return obj.isoformat()
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             pass
 
     if isinstance(obj, float):
@@ -202,8 +202,10 @@ def process_csv_task(
         Task completion payload with report and download URLs.
     """
     tracker = LineageTracker()
+    local_input_path = temporary_path(".csv")
 
     try:
+        storage.download_to_path(file_path, local_input_path)
         _update(5, "Loading CSV")
         logger.info("Task %s: loading CSV from upload (%s)", self.request.id, filename)
 
@@ -217,7 +219,7 @@ def process_csv_task(
         except Exception:
             pass
 
-        loaded = load_csv(file_path, encodings=encodings)
+        loaded = load_csv(local_input_path, encodings=encodings)
 
         if isinstance(loaded, tuple) and len(loaded) == 2:
             df, load_meta = loaded
@@ -366,11 +368,12 @@ def process_csv_task(
         _update(95, "Saving outputs")
 
         task_id = self.request.id
-        csv_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.csv")
-        report_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_report.json")
-        lineage_path = os.path.join(DOWNLOADS_DIR, f"{task_id}_lineage.json")
-        parquet_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.parquet")
-        excel_path = os.path.join(DOWNLOADS_DIR, f"{task_id}.xlsx")
+        output_dir = TEMP_DIR
+        csv_path = os.path.join(output_dir, f"{task_id}.csv")
+        report_path = os.path.join(output_dir, f"{task_id}_report.json")
+        lineage_path = os.path.join(output_dir, f"{task_id}_lineage.json")
+        parquet_path = os.path.join(output_dir, f"{task_id}.parquet")
+        excel_path = os.path.join(output_dir, f"{task_id}.xlsx")
 
         df.to_csv(csv_path, index=False, encoding="utf-8")
         df.to_parquet(parquet_path, index=False, engine="pyarrow")
@@ -384,6 +387,16 @@ def process_csv_task(
 
         with open(lineage_path, "w", encoding="utf-8") as fh:
             fh.write(tracker.to_json())
+
+        for local_path, key in (
+            (csv_path, f"{task_id}.csv"),
+            (report_path, f"{task_id}_report.json"),
+            (lineage_path, f"{task_id}_lineage.json"),
+            (parquet_path, f"{task_id}.parquet"),
+            (excel_path, f"{task_id}.xlsx"),
+        ):
+            with open(local_path, "rb") as fh:
+                storage.put_bytes(key, fh.read())
 
         logger.info("Task %s: saved outputs in %s", self.request.id, DOWNLOADS_DIR)
 
@@ -417,7 +430,13 @@ def process_csv_task(
         raise
     finally:
         try:
-            os.remove(file_path)
+            storage.delete(file_path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.warning("Task %s could not remove temporary local input %s", self.request.id, local_input_path)
+        try:
+            os.remove(local_input_path)
         except FileNotFoundError:
             pass
         except OSError:

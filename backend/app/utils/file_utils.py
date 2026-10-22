@@ -54,7 +54,7 @@ def cleanup_old_files(uploads_dir: Optional[str] = None, max_age_seconds: Option
             if now - mtime > ttl:
                 p.unlink()
                 deleted += 1
-        except Exception:
+        except (FileNotFoundError, OSError):
             # ignore errors for individual files
             continue
     return deleted

@@ -11,6 +11,7 @@ from threading import Lock
 import pandas as pd
 from celery.result import AsyncResult
 from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from kombu.exceptions import OperationalError
 from fastapi.responses import FileResponse
 from starlette.responses import JSONResponse
 
@@ -88,13 +89,16 @@ async def upload_csv(
     if pipeline_yaml:
         from app.services.pipeline_config import parse_pipeline_yaml, pipeline_steps_to_config
 
-        steps = parse_pipeline_yaml(pipeline_yaml)
-        config_dict = pipeline_steps_to_config(steps)
+        try:
+            steps = parse_pipeline_yaml(pipeline_yaml)
+            config_dict = pipeline_steps_to_config(steps)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid pipeline YAML: {exc}") from exc
     else:
         try:
             config_dict = json.loads(config or "{}")
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid config JSON: {exc}")
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid config JSON: {exc.msg}") from exc
 
     try:
         chunks: list[bytes] = []
@@ -121,11 +125,13 @@ async def upload_csv(
         from app.tasks import process_csv_task
 
         task = process_csv_task.delay(file_path, filename, config_dict)
-    except Exception as exc:
+    except (OperationalError, ConnectionError, TimeoutError) as exc:
         try:
             os.remove(file_path)
-        except Exception:
+        except FileNotFoundError:
             pass
+        except OSError as cleanup_exc:
+            logger.warning("Could not remove upload %s after enqueue failure: %s", file_path, cleanup_exc)
         logger.exception("Failed to enqueue processing task: %s", exc)
         raise HTTPException(status_code=503, detail="Task queue unavailable — is Redis running?")
 
@@ -198,12 +204,15 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
                 break
 
             elif state == "FAILURE":
+                failure_info = res["info"]
+                if isinstance(failure_info, dict):
+                    failure_info = failure_info.get("error", "Task failed")
                 await websocket.send_json(
                     {
                         "percent": 0,
                         "stage": "Failed",
                         "status": "error",
-                        "error": str(res["info"]),
+                        "error": str(failure_info),
                     }
                 )
                 break
@@ -212,7 +221,7 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
 
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected for task %s", task_id)
-    except Exception as exc:
+    except (OSError, pd.errors.ParserError, UnicodeError, ValueError) as exc:
         logger.exception("WebSocket error for task %s: %s", task_id, exc)
         try:
             await websocket.send_json({"status": "error", "error": str(exc)})
@@ -251,7 +260,7 @@ async def column_stats(task_id: str) -> JSONResponse:
             with open(report_path, "r", encoding="utf-8") as fh:
                 report_obj = json.load(fh)
                 semantic_types = report_obj.get("semantic_types", {}) or {}
-        except Exception:
+        except (OSError, json.JSONDecodeError, UnicodeError, AttributeError):
             semantic_types = {}
 
     stats: Dict[str, Dict[str, Any]] = {}

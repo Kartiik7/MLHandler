@@ -22,6 +22,7 @@ LARGE_FILE_THRESHOLD_BYTES = int(
 	os.getenv("LARGE_FILE_THRESHOLD_BYTES", str(500 * 1024 * 1024))
 )
 CSV_READ_CHUNKSIZE = int(os.getenv("CSV_READ_CHUNKSIZE", "100000"))
+REDIS_HEALTH_TIMEOUT_SECONDS = float(os.getenv("REDIS_HEALTH_TIMEOUT_SECONDS", "1.0"))
 DOWNLOADS_DIR = os.getenv("DOWNLOADS_DIR", "downloads")
 TEMP_DIR = os.getenv("TEMP_DIR", "app/temp/uploads")
 STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").lower()

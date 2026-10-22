@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from typing import Any, Dict, Optional
 
 from celery import current_task
@@ -203,6 +204,13 @@ def process_csv_task(
     """
     tracker = LineageTracker()
     local_input_path = temporary_path(".csv")
+    stage_timings: Dict[str, float] = {}
+    stage_started = time.monotonic()
+
+    def finish_stage(name: str) -> None:
+        nonlocal stage_started
+        stage_timings[name] = round(time.monotonic() - stage_started, 3)
+        stage_started = time.monotonic()
 
     try:
         storage.download_to_path(file_path, local_input_path)
@@ -220,6 +228,7 @@ def process_csv_task(
             pass
 
         loaded = load_csv(local_input_path, encodings=encodings)
+        finish_stage("loading_csv")
 
         if isinstance(loaded, tuple) and len(loaded) == 2:
             df, load_meta = loaded
@@ -254,12 +263,14 @@ def process_csv_task(
                 "unmapped": mapping_report["unmapped"],
             }
             df = mapper.map_fields(df)
+        finish_stage("mapping_fields")
 
         _update(40, "Inferring and fixing column types")
 
         from app.services.type_fixer import fix_types
 
         df, type_stats = fix_types(df, config)
+        finish_stage("type_fixing")
         converted_count = int(type_stats.get("converted_count", 0) or 0)
         if converted_count == 0:
             conversions = type_stats.get("conversions", {}) if isinstance(type_stats, dict) else {}
@@ -279,6 +290,7 @@ def process_csv_task(
         from app.services.cleaner import clean_dataframe
 
         df, clean_stats = clean_dataframe(df, overrides=config)
+        finish_stage("cleaning")
         nulls_filled = int(clean_stats.get("nulls_filled", 0) or 0)
         if nulls_filled == 0:
             nulls_filled = int(sum((clean_stats.get("imputed", {}) or {}).values()))
@@ -316,6 +328,7 @@ def process_csv_task(
         from app.services.validator import validate_dataframe, validate_schema
 
         df, rename_map = validate_dataframe(df)
+        finish_stage("validation")
         rename_log = [{"from": k, "to": v} for k, v in rename_map.items()]
         tracker.log(
             action="columns_renamed",
@@ -335,6 +348,7 @@ def process_csv_task(
 
         semantic_types = infer_semantic_types(df)
         profile = profile_dataframe(df, semantic_types=semantic_types)
+        finish_stage("profiling")
 
         sample_after: Dict[str, list] = {}
         for col in df.columns:
@@ -364,6 +378,7 @@ def process_csv_task(
         except (TypeError, ValueError):
             config_used = config or {}
         report["config_used"] = config_used
+        finish_stage("report_generation")
 
         _update(95, "Saving outputs")
 
@@ -381,6 +396,8 @@ def process_csv_task(
         if excel_warning:
             report.setdefault("warnings", []).append(excel_warning)
 
+        finish_stage("saving_outputs")
+        report["stage_timings_seconds"] = stage_timings
         serializable_report = _make_serializable(report)
         with open(report_path, "w", encoding="utf-8") as fh:
             json.dump(serializable_report, fh, ensure_ascii=False)
@@ -397,7 +414,6 @@ def process_csv_task(
         ):
             with open(local_path, "rb") as fh:
                 storage.put_bytes(key, fh.read())
-
         logger.info("Task %s: saved outputs in %s", self.request.id, DOWNLOADS_DIR)
 
         return {

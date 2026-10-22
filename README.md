@@ -73,11 +73,24 @@ This starts the entire stack:
 - **FastAPI backend**: [http://localhost:8000](http://localhost:8000) (Interactive Swagger docs available at [http://localhost:8000/docs](http://localhost:8000/docs))
 - **Redis Server**: `localhost:6379`
 - **Celery Worker**: Processes background tasks in lockstep with Redis
+- **MinIO**: S3-compatible local object storage at `http://localhost:9000` (opt in with `STORAGE_BACKEND=s3`)
+- **Flower**: Celery monitoring at [http://localhost:5555](http://localhost:5555)
 
 To tear down the containers and volumes:
 ```bash
 docker compose down -v
 ```
+
+Redis is configured with append-only-file persistence for local restart
+durability. For production, a Sentinel or managed Redis deployment would
+replace the single `REDIS_URL` endpoint with a highly available service,
+provide failover/authentication/TLS settings, and remove the local Redis
+container and volume.
+
+Large CSVs are read with a configurable pandas chunk size, but the current
+multi-stage dataframe pipeline still requires a combined in-memory dataframe.
+`LARGE_FILE_THRESHOLD_BYTES` (default 500 MiB) rejects larger files before
+processing; use a distributed/streaming pipeline before increasing this limit.
 
 ---
 
@@ -204,4 +217,3 @@ MLHandler/
     │       └── DatasetComparison.jsx     # Side-by-side comparative dashboard
     └── README.md                  # Frontend-specific setup and dependencies
 ```
-

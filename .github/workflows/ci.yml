@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend development dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Lint with Ruff
+        run: ruff check backend/app backend/app/tests
+      - name: Type check with mypy
+        run: mypy backend/app --ignore-missing-imports --allow-untyped-defs --allow-untyped-globals
+      - name: Run tests with coverage
+        run: pytest --cov=backend/app/services --cov-report=term-missing --cov-fail-under=70
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -f backend/Dockerfile backend
+      - name: Build frontend image
+        run: docker build frontend

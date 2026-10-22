@@ -92,6 +92,14 @@ multi-stage dataframe pipeline still requires a combined in-memory dataframe.
 `LARGE_FILE_THRESHOLD_BYTES` (default 500 MiB) rejects larger files before
 processing; use a distributed/streaming pipeline before increasing this limit.
 
+### New environment variables
+
+- `STORAGE_BACKEND` (`local` or `s3`), `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`,
+  `S3_SECRET_KEY`, `S3_BUCKET`, and `S3_REGION`
+- `LARGE_FILE_THRESHOLD_BYTES` and `CSV_READ_CHUNKSIZE`
+- `REDIS_HEALTH_TIMEOUT_SECONDS`
+- `UPLOAD_CHUNK_SIZE_BYTES`
+
 ---
 
 ### Option 2: Local Multi-Terminal Setup (Without Docker)

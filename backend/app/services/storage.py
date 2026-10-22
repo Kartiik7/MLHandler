@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Iterable
 import os
 import tempfile
+import time
+import uuid
 
 from app.core.config import (
     DOWNLOADS_DIR,
@@ -38,6 +40,10 @@ class Storage(ABC):
 
     @abstractmethod
     def delete(self, key: str) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_older_than(self, ttl_seconds: int, prefix: str = "") -> int:
         raise NotImplementedError
 
     def download_to_path(self, key: str, path: str) -> str:
@@ -85,6 +91,15 @@ class LocalStorage(Storage):
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
 
+    def delete_older_than(self, ttl_seconds: int, prefix: str = "") -> int:
+        cutoff = time.time() - ttl_seconds
+        deleted = 0
+        for key in self.list_keys(prefix):
+            if self._path(key).stat().st_mtime < cutoff:
+                self.delete(key)
+                deleted += 1
+        return deleted
+
 
 class S3Storage(Storage):
     def __init__(self):
@@ -128,6 +143,16 @@ class S3Storage(Storage):
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
+    def delete_older_than(self, ttl_seconds: int, prefix: str = "") -> int:
+        cutoff = time.time() - ttl_seconds
+        deleted = 0
+        for key in self.list_keys(prefix):
+            metadata = self.client.head_object(Bucket=self.bucket, Key=key)
+            if metadata["LastModified"].timestamp() < cutoff:
+                self.delete(key)
+                deleted += 1
+        return deleted
+
 
 def get_storage() -> Storage:
     if STORAGE_BACKEND == "s3":
@@ -152,4 +177,6 @@ def materialize(key: str, suffix: str = "") -> str:
     """Return a readable local path for an object, downloading S3 objects as needed."""
     if isinstance(storage, LocalStorage):
         return str(storage._path(key))
+    if not storage.exists(key):
+        return os.path.join(TEMP_DIR, f".missing-{uuid.uuid4().hex}{suffix}")
     return storage.download_to_path(key, temporary_path(suffix))

@@ -18,7 +18,6 @@ from app.celery_app import celery_app
 from app.core.config import DOWNLOADS_DIR, DOWNLOADS_TTL_SECONDS, TASK_MAX_RETRIES, TEMP_DIR
 from app.core.logger import get_logger
 from app.services.lineage import LineageTracker
-from app.utils.file_utils import cleanup_old_files
 from app.services.storage import storage, temporary_path
 
 logger = get_logger("app.tasks")
@@ -462,6 +461,6 @@ def process_csv_task(
 @celery_app.task
 def cleanup_downloads_task() -> Dict[str, Any]:
     """Delete generated download artifacts older than the configured TTL."""
-    deleted = cleanup_old_files(DOWNLOADS_DIR, max_age_seconds=DOWNLOADS_TTL_SECONDS)
-    logger.info("Download cleanup removed %s files from %s", deleted, DOWNLOADS_DIR)
-    return {"deleted": deleted, "directory": DOWNLOADS_DIR}
+    deleted = storage.delete_older_than(DOWNLOADS_TTL_SECONDS)
+    logger.info("Download cleanup removed %s files from configured storage", deleted)
+    return {"deleted": deleted}

@@ -1,5 +1,4 @@
 import pandas as pd
-import numpy as np
 
 from app.services.cleaner import clean_dataframe
 

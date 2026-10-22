@@ -115,8 +115,6 @@ def apply_schema_based_type_fixes(df: pd.DataFrame, schema_fields: Dict[str, Any
 			continue
 		
 		converted_count = 0
-		original_values = working[canonical_col].copy()
-		
 		# Apply pattern extraction if pattern is defined
 		if pattern:
 			try:
@@ -133,7 +131,7 @@ def apply_schema_based_type_fixes(df: pd.DataFrame, schema_fields: Dict[str, Any
 				# Count successful conversions
 				converted_count = working[canonical_col].notna().sum()
 				
-			except Exception as e:
+			except Exception:
 				# If pattern fails, fall back to simple numeric conversion
 				working[canonical_col] = pd.to_numeric(working[canonical_col], errors='coerce')
 				converted_count = working[canonical_col].notna().sum()

@@ -4,7 +4,6 @@ Provides functions to detect outliers in DataFrames using statistical methods.
 """
 from typing import Dict, List
 import pandas as pd
-import numpy as np
 
 
 def detect_outliers_iqr(df: pd.DataFrame) -> Dict[str, List[int]]:

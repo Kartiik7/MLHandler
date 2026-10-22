@@ -5,7 +5,6 @@ uploads folder exists, and remove old files.
 """
 from __future__ import annotations
 
-import os
 import uuid
 import shutil
 import time

@@ -7,7 +7,6 @@ Responsibilities:
 
 from typing import Tuple, Dict, List, Optional, Any
 import pandas as pd
-import numpy as np
 
 
 class DatasetValidationError(ValueError):

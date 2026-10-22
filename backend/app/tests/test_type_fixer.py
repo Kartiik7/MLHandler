@@ -1,5 +1,4 @@
 import pandas as pd
-import numpy as np
 
 from app.services.type_fixer import apply_schema_based_type_fixes, convert_units, fix_types
 

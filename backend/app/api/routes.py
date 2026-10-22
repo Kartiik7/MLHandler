@@ -19,12 +19,10 @@ from starlette.responses import JSONResponse
 from app.celery_app import celery_app
 from app.core.config import (
     API_KEY,
-    DOWNLOADS_DIR,
     MAX_UPLOAD_SIZE,
     RATE_LIMIT_REQUESTS,
     RATE_LIMIT_WINDOW_SECONDS,
     REQUIRE_API_KEY,
-    TEMP_DIR,
     UPLOAD_CHUNK_SIZE_BYTES,
 )
 from app.core.logger import get_logger
@@ -515,7 +513,6 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
             "method":                "pearson"
         }
     """
-    import numpy as np
 
     # ── Validate query param ──────────────────────────────────────────────────
     if not (2 <= max_columns <= 60):

@@ -70,7 +70,7 @@ def scale_workers(count: int) -> None:
 
 
 def sample_worker_memory(stop: threading.Event, result: dict) -> None:
-    peak = 0
+    peak = 0.0
     while not stop.is_set():
         try:
             ps = subprocess.run(
@@ -89,7 +89,7 @@ def sample_worker_memory(stop: threading.Event, result: dict) -> None:
                 )
                 for line in stats.stdout.splitlines():
                     used = line.split("/")[0].strip().upper()
-                    multiplier = 1
+                    multiplier = 1.0
                     if used.endswith("GIB"):
                         multiplier, used = 1024, used[:-3]
                     elif used.endswith("MIB"):
@@ -109,7 +109,7 @@ def run_case(api_url: str, rows: int, workers: int, manage_compose: bool) -> dic
     with tempfile.TemporaryDirectory(prefix="mlhandler-benchmark-") as directory:
         path = Path(directory) / f"synthetic-{rows}.csv"
         generate_csv(path, rows)
-        memory = {}
+        memory: dict[str, float | None] = {}
         stop = threading.Event()
         monitor = threading.Thread(target=sample_worker_memory, args=(stop, memory), daemon=True)
         monitor.start()

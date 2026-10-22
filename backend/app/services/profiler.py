@@ -159,7 +159,7 @@ def profile_dataframe(
 				"sample_rows": sample_rows,
 				"method": "pearson"
 			}
-		except Exception as exc:
+		except Exception:
 			summary["correlation"] = None
 	else:
 		summary["correlation"] = None

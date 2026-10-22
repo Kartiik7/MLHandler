@@ -5,7 +5,13 @@ The task module is registered via `include` so auto-discovery is not needed.
 """
 import ssl
 from celery import Celery
-from app.core.config import REDIS_URL
+from app.core.config import (
+    CLEANUP_INTERVAL_SECONDS,
+    REDIS_URL,
+    TASK_MAX_RETRIES,
+    TASK_SOFT_TIME_LIMIT_SECONDS,
+    TASK_TIME_LIMIT_SECONDS,
+)
 
 celery_app = Celery(
     "mlhandler",
@@ -21,6 +27,14 @@ celery_app.conf.update(
     accept_content=["json"],
     result_expires=3600,
     broker_connection_retry_on_startup=True,
+    task_time_limit=TASK_TIME_LIMIT_SECONDS,
+    task_soft_time_limit=TASK_SOFT_TIME_LIMIT_SECONDS,
+    beat_schedule={
+        "cleanup-old-downloads": {
+            "task": "app.tasks.cleanup_downloads_task",
+            "schedule": CLEANUP_INTERVAL_SECONDS,
+        },
+    },
 )
 
 # Only configure SSL if the connection scheme is 'rediss://' (Redis over SSL/TLS)

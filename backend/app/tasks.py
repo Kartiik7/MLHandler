@@ -11,11 +11,13 @@ import re
 from typing import Any, Dict, Optional
 
 from celery import current_task
+from celery.exceptions import SoftTimeLimitExceeded
 
 from app.celery_app import celery_app
-from app.core.config import DOWNLOADS_DIR
+from app.core.config import DOWNLOADS_DIR, DOWNLOADS_TTL_SECONDS, TASK_MAX_RETRIES
 from app.core.logger import get_logger
 from app.services.lineage import LineageTracker
+from app.utils.file_utils import cleanup_old_files
 
 logger = get_logger("app.tasks")
 
@@ -42,8 +44,8 @@ def _make_serializable(obj: Any) -> Any:
     if hasattr(obj, "item"):
         try:
             obj = obj.item()
-        except Exception:
-            pass
+        except (ImportError, AttributeError):
+            logger.warning("Task %s could not load default encodings", self.request.id)
 
     if hasattr(obj, "isoformat"):
         try:
@@ -176,7 +178,13 @@ def _export_excel_with_fallback(df, excel_path: str, task_id: str) -> Optional[s
         return f"Excel export failed and was skipped: {final_exc}"
 
 
-@celery_app.task(bind=True)
+@celery_app.task(
+    bind=True,
+    autoretry_for=(OSError, TimeoutError, ConnectionError),
+    retry_backoff=True,
+    retry_jitter=True,
+    max_retries=TASK_MAX_RETRIES,
+)
 def process_csv_task(
     self,
     file_path: str,
@@ -351,7 +359,7 @@ def process_csv_task(
             from app.core import config as core_config
 
             config_used = core_config.get_cleaning_rules(config)
-        except Exception:
+        except (TypeError, ValueError):
             config_used = config or {}
         report["config_used"] = config_used
 
@@ -389,8 +397,36 @@ def process_csv_task(
             "lineage_url": f"/lineage/{task_id}",
             "report": serializable_report,
         }
+    except SoftTimeLimitExceeded:
+        task_id = self.request.id
+        self.update_state(
+            state="FAILURE",
+            meta={"status": "error", "stage": "Failed", "error": "Task exceeded its time limit", "task_id": task_id},
+        )
+        logger.exception("Task %s exceeded its soft time limit", task_id)
+        raise
+    except Exception as exc:
+        task_id = self.request.id
+        if isinstance(exc, (OSError, TimeoutError, ConnectionError)) and self.request.retries < TASK_MAX_RETRIES:
+            raise
+        self.update_state(
+            state="FAILURE",
+            meta={"status": "error", "stage": "Failed", "error": str(exc), "task_id": task_id},
+        )
+        logger.exception("Task %s failed while processing %s", task_id, filename)
+        raise
     finally:
         try:
             os.remove(file_path)
-        except Exception:
+        except FileNotFoundError:
             pass
+        except OSError:
+            logger.warning("Task %s could not remove temporary upload %s", self.request.id, file_path)
+
+
+@celery_app.task
+def cleanup_downloads_task() -> Dict[str, Any]:
+    """Delete generated download artifacts older than the configured TTL."""
+    deleted = cleanup_old_files(DOWNLOADS_DIR, max_age_seconds=DOWNLOADS_TTL_SECONDS)
+    logger.info("Download cleanup removed %s files from %s", deleted, DOWNLOADS_DIR)
+    return {"deleted": deleted, "directory": DOWNLOADS_DIR}

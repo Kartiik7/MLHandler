@@ -9,18 +9,18 @@ from __future__ import annotations
 import logging
 import logging.handlers
 from pathlib import Path
+from app.core.config import LOG_BACKUP_COUNT, LOG_MAX_BYTES, LOGS_DIR
 
 
-LOG_DIR = Path(__file__).resolve().parents[3] / "logs"
+LOG_DIR = Path(LOGS_DIR)
 LOG_FILE = LOG_DIR / "app.log"
 
 
 def _ensure_log_dir() -> None:
 	try:
 		LOG_DIR.mkdir(parents=True, exist_ok=True)
-	except Exception:
-		# best-effort: if cannot create, handlers will raise later
-		pass
+	except OSError:
+		return
 
 
 def _configure_logger(name: str = "mlhandler") -> logging.Logger:
@@ -35,9 +35,14 @@ def _configure_logger(name: str = "mlhandler") -> logging.Logger:
 
 	# File handler with rotation
 	try:
-		fh = logging.handlers.RotatingFileHandler(str(LOG_FILE), maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+		fh = logging.handlers.RotatingFileHandler(
+			str(LOG_FILE),
+			maxBytes=LOG_MAX_BYTES,
+			backupCount=LOG_BACKUP_COUNT,
+			encoding="utf-8",
+		)
 		fh.setLevel(logging.INFO)
-	except Exception:
+	except OSError:
 		fh = logging.StreamHandler()
 		fh.setLevel(logging.INFO)
 

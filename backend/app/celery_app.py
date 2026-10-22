@@ -7,6 +7,7 @@ import ssl
 from celery import Celery
 from app.core.config import (
     CLEANUP_INTERVAL_SECONDS,
+    CELERY_RESULT_EXPIRES_SECONDS,
     REDIS_URL,
     TASK_MAX_RETRIES,
     TASK_SOFT_TIME_LIMIT_SECONDS,
@@ -25,7 +26,7 @@ celery_app.conf.update(
     task_serializer="json",
     result_serializer="json",
     accept_content=["json"],
-    result_expires=3600,
+    result_expires=CELERY_RESULT_EXPIRES_SECONDS,
     broker_connection_retry_on_startup=True,
     task_time_limit=TASK_TIME_LIMIT_SECONDS,
     task_soft_time_limit=TASK_SOFT_TIME_LIMIT_SECONDS,

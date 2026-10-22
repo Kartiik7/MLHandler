@@ -24,6 +24,7 @@ from app.core.config import (
     RATE_LIMIT_WINDOW_SECONDS,
     REQUIRE_API_KEY,
     TEMP_DIR,
+    UPLOAD_CHUNK_SIZE_BYTES,
 )
 from app.core.logger import get_logger
 from app.utils.file_utils import save_upload_with_uuid
@@ -103,7 +104,7 @@ async def upload_csv(
     try:
         chunks: list[bytes] = []
         total_size = 0
-        while chunk := await file.read(1024 * 1024):
+        while chunk := await file.read(UPLOAD_CHUNK_SIZE_BYTES):
             total_size += len(chunk)
             if total_size > MAX_UPLOAD_SIZE:
                 raise HTTPException(status_code=413, detail="Uploaded file too large")

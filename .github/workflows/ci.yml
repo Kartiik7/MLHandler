@@ -21,6 +21,12 @@ jobs:
         run: mypy backend/app --ignore-missing-imports --allow-untyped-defs --allow-untyped-globals
       - name: Run tests with coverage
         run: pytest --cov=backend/app/services --cov-report=term-missing --cov-fail-under=70
+      - name: Check generated and secret files are ignored
+        shell: bash
+        run: |
+          for path in .env backend/logs/app.log frontend/node_modules backend/downloads/sample.csv; do
+            git check-ignore -q "$path" || { echo "Not ignored: $path"; exit 1; }
+          done
 
   docker:
     runs-on: ubuntu-latest

@@ -22,9 +22,12 @@ wheels/
 *.egg
 .pytest_cache/
 .coverage
+coverage.xml
 .cache
 .venv/
 venv/
+.mypy_cache/
+.ruff_cache/
 
 # Environment files
 .env
@@ -39,10 +42,14 @@ backend/downloads/*.xlsx
 backend/downloads/*.json
 backend/app/temp/
 backend/app/logs/
+backend/logs/
 
 # Node / React
 node_modules/
 frontend/dist/
+
+# Benchmark output
+benchmarks/results.md
 
 # Test files and reports
 *test_results.txt

@@ -30,6 +30,49 @@ export function useTaskProgress(taskId) {
 
     const ws = new WebSocket(`${WS_BASE}/ws/${taskId}`);
     wsRef.current = ws;
+    let pollTimer;
+    let reconnectTimer;
+    let stopped = false;
+
+    const applyStatus = (data) => {
+      setProgress({
+        percent: data.percent ?? 0,
+        stage: data.stage ?? "Processing",
+        status: data.status ?? "processing",
+      });
+      if (data.status === "done") {
+        setResult({
+          download_url: data.download_url,
+          download_url_parquet: data.download_url_parquet,
+          download_url_excel: data.download_url_excel,
+          lineage_url: data.lineage_url,
+          report: data.report ?? {},
+        });
+        stopped = true;
+      } else if (data.status === "error") {
+        setWsError(data.error ?? "Processing failed");
+        stopped = true;
+      }
+    };
+
+    const pollStatus = async () => {
+      if (stopped) return;
+      try {
+        const response = await fetch(`${WS_BASE.replace(/^ws/, "http")}/status/${taskId}`);
+        if (response.ok) {
+          applyStatus(await response.json());
+        }
+      } catch (err) {
+        console.error("[Status] Poll failed:", err);
+      }
+      if (!stopped) pollTimer = window.setTimeout(pollStatus, 1000);
+    };
+
+    const reconnect = () => {
+      if (!stopped) {
+        pollStatus();
+      }
+    };
 
     ws.onopen = () => {
       console.log(`[WS] Connected for task ${taskId}`);
@@ -39,25 +82,8 @@ export function useTaskProgress(taskId) {
       try {
         const data = JSON.parse(event.data);
 
-        setProgress({
-          percent: data.percent ?? 0,
-          stage: data.stage ?? "Processing",
-          status: data.status ?? "processing",
-        });
-
-        if (data.status === "done") {
-          setResult({
-            download_url: data.download_url,
-            download_url_parquet: data.download_url_parquet,
-            download_url_excel: data.download_url_excel,
-            lineage_url: data.lineage_url,
-            report: data.report ?? {},
-          });
-          ws.close();
-        }
-
-        if (data.status === "error") {
-          setWsError(data.error ?? "Processing failed");
+        applyStatus(data);
+        if (data.status === "done" || data.status === "error") {
           ws.close();
         }
       } catch (err) {
@@ -67,16 +93,11 @@ export function useTaskProgress(taskId) {
 
     ws.onerror = (e) => {
       console.error("[WS] Connection error:", e);
-      setWsError("WebSocket connection failed — is the server running?");
-      setProgress((prev) => ({
-        ...prev,
-        status: "error",
-        stage: "Connection failed",
-      }));
+      reconnectTimer = window.setTimeout(reconnect, 250);
     };
 
     ws.onclose = (e) => {
-      console.log(`[WS] Closed for task ${taskId} (code ${e.code})`);
+      if (!stopped && e.code !== 1000) reconnect();
     };
 
     // Cleanup: close socket when taskId changes or component unmounts
@@ -84,6 +105,9 @@ export function useTaskProgress(taskId) {
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
         ws.close();
       }
+      stopped = true;
+      window.clearTimeout(pollTimer);
+      window.clearTimeout(reconnectTimer);
     };
   }, [taskId]);
 

@@ -172,6 +172,40 @@ def _get_task_info(task_id: str) -> dict:
         "result": result.result if result.state == "SUCCESS" else None,
     }
 
+
+@router.get("/status/{task_id}")
+async def task_status(task_id: str) -> JSONResponse:
+    """Return the current task state for clients that cannot maintain a WebSocket."""
+    result = await asyncio.to_thread(_get_task_info, task_id)
+    state = result["state"]
+    info = result["info"] if isinstance(result["info"], dict) else {}
+    if state == "SUCCESS":
+        payload = {"percent": 100, "stage": "Complete", "status": "done"}
+        if isinstance(result["result"], dict):
+            payload.update(result["result"])
+        return JSONResponse(content=payload)
+    if state == "FAILURE":
+        return JSONResponse(
+            content={
+                "percent": 0,
+                "stage": "Failed",
+                "status": "error",
+                "error": str(info.get("error", result["info"] or "Task failed")),
+            }
+        )
+    if state == "PROGRESS":
+        return JSONResponse(
+            content={
+                "percent": info.get("percent", 0),
+                "stage": info.get("stage", "Processing"),
+                "status": "processing",
+            }
+        )
+    if state == "STARTED":
+        return JSONResponse(content={"percent": 2, "stage": "Starting", "status": "processing"})
+    return JSONResponse(content={"percent": 0, "stage": "Queued", "status": "pending"})
+
+
 @router.websocket("/ws/{task_id}")
 async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
     """Stream task progress updates over WebSocket."""

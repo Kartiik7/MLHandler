@@ -11,7 +11,7 @@ from threading import Lock
 
 import pandas as pd
 from celery.result import AsyncResult
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from kombu.exceptions import OperationalError
 from fastapi.responses import FileResponse, Response
 from starlette.responses import JSONResponse
@@ -45,6 +45,13 @@ def _validate_task_id(task_id: Any) -> str:
     return str(parsed)
 
 
+async def _authorize_api_request(connection: HTTPConnection) -> None:
+    if REQUIRE_API_KEY:
+        provided = connection.headers.get("x-api-key", "")
+        if not API_KEY or not provided or not hmac.compare_digest(provided, API_KEY):
+            raise HTTPException(status_code=401, detail="Valid API key required")
+
+
 async def _validate_path_task_ids(connection: HTTPConnection) -> None:
     if connection.scope["type"] == "websocket":
         return
@@ -53,7 +60,7 @@ async def _validate_path_task_ids(connection: HTTPConnection) -> None:
             _validate_task_id(value)
 
 
-router = APIRouter(dependencies=[Depends(_validate_path_task_ids)])
+router = APIRouter(dependencies=[Depends(_authorize_api_request), Depends(_validate_path_task_ids)])
 logger = get_logger("api.routes")
 
 _upload_attempts: dict[str, deque[float]] = defaultdict(deque)
@@ -64,11 +71,7 @@ def storage_path(key: str) -> str:
     return materialize(key)
 
 
-def _authorize_upload(client_ip: str, provided_api_key: Optional[str]) -> None:
-    if REQUIRE_API_KEY:
-        if not API_KEY or not provided_api_key or not hmac.compare_digest(provided_api_key, API_KEY):
-            raise HTTPException(status_code=401, detail="Valid API key required")
-
+def _authorize_upload(client_ip: str) -> None:
     now = time.monotonic()
     with _upload_rate_lock:
         attempts = _upload_attempts[client_ip]
@@ -97,10 +100,9 @@ async def upload_csv(
     file: UploadFile = File(...),
     config: str = Form("{}"),
     pipeline_yaml: Optional[str] = Form(None),
-    x_api_key: Optional[str] = Header(None),
 ) -> JSONResponse:
     """Accept CSV upload, enqueue Celery task, and return task_id immediately."""
-    _authorize_upload(request.client.host if request.client else "unknown", x_api_key)
+    _authorize_upload(request.client.host if request.client else "unknown")
     submitted_filename = file.filename or ""
     if not submitted_filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Uploaded file must be CSV")

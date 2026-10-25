@@ -251,7 +251,22 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
     await websocket.accept()
     try:
         while True:
-            res = await asyncio.to_thread(_get_task_info, task_id)
+            try:
+                res = await asyncio.to_thread(_get_task_info, task_id)
+            except Exception:
+                logger.exception("Task %s status polling failed", task_id)
+                try:
+                    await websocket.send_json(
+                        {
+                            "percent": 0,
+                            "stage": "Failed",
+                            "status": "error",
+                            "error": "Task status is temporarily unavailable",
+                        }
+                    )
+                except (WebSocketDisconnect, RuntimeError, OSError):
+                    logger.info("Task %s websocket disconnected while sending poll failure", task_id)
+                break
             state = res["state"]
 
             if state == "PENDING":
@@ -300,8 +315,8 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
         logger.exception("WebSocket error for task %s: %s", task_id, exc)
         try:
             await websocket.send_json({"status": "error", "error": str(exc)})
-        except Exception:
-            pass
+        except (WebSocketDisconnect, RuntimeError, OSError):
+            logger.info("Task %s websocket closed while sending error", task_id)
 
 
 @router.get("/lineage/{task_id}")

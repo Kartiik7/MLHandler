@@ -266,7 +266,11 @@ def process_csv_task(
                 action="fields_mapped",
                 reason="Configured schema field mapping",
                 count=len(mapping_report["mappings"]),
-                details=mapping_report["mappings"],
+                details=[
+                    {"source": source, "target": info["mapped_to"]}
+                    for source, info in mapping_report["mappings"].items()
+                    if source != info["mapped_to"]
+                ],
             )
         finish_stage("mapping_fields")
 

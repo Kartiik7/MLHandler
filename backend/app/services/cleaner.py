@@ -100,9 +100,12 @@ def clean_dataframe(df: pd.DataFrame, overrides: Optional[Dict[str, Any]] = None
 
 	# Drop columns that are entirely missing if configured
 	drop_empty_columns = bool(rules.get("drop_empty_columns", True))
+	column_strategies = rules.get("imputation", {}) or {}
 	for col in list(working.columns):
 		if working[col].isna().all():
-			if drop_empty_columns:
+			spec = column_strategies.get(str(col))
+			strategy = spec.get("strategy") if isinstance(spec, dict) else spec
+			if drop_empty_columns and str(strategy).lower() != "constant":
 				stats["dropped_columns"].append(str(col))
 				working.drop(columns=[col], inplace=True)
 			else:
@@ -153,7 +156,7 @@ def clean_dataframe(df: pd.DataFrame, overrides: Optional[Dict[str, Any]] = None
 			fill_val = working[col].median()
 		elif strategy == "mode":
 			mode_vals = working[col].mode(dropna=True)
-			fill_val = mode_vals.iloc[0] if len(mode_vals) else None
+			fill_val = mode_vals.iloc[0] if len(mode_vals) else ("Unknown" if not pd.api.types.is_numeric_dtype(working[col]) else None)
 		elif strategy == "constant":
 			fill_val = constant
 		elif strategy == "zero":

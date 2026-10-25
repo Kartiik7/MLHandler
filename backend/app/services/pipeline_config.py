@@ -9,6 +9,7 @@ DEFAULT_STEP_CONFIGS = {
     "trim_whitespace": {"apply_to": "all"},
     "remove_outliers": {"method": "iqr", "threshold": 1.5, "strategy": "remove"},
     "scale": {"strategy": "none"},
+    "encode": {"strategy": "none"},
     "type_inference": {"enabled": True},
     "drop_empty_columns": {"threshold": 0.9},
 }
@@ -51,8 +52,15 @@ def pipeline_steps_to_config(steps: List[Dict]) -> Dict[str, Any]:
         name = step["step"]
         if name == "impute":
             if step.get("column"):
-                config.setdefault("imputation", {})[step["column"]] = step["strategy"]
+                strategy = step["strategy"]
+                if strategy == "constant":
+                    if "value" not in step:
+                        raise ValueError(f"impute column '{step['column']}' with constant strategy requires a value")
+                    strategy = {"strategy": "constant", "value": step["value"]}
+                config.setdefault("imputation", {})[step["column"]] = strategy
             else:
+                if step["strategy"] == "constant":
+                    raise ValueError("constant imputation in YAML requires a column and value")
                 target = step.get("apply_to", "numeric")
                 config["fill_missing_numeric" if target == "numeric" else "fill_missing_categorical"] = step["strategy"]
         elif name == "remove_outliers":
@@ -67,4 +75,6 @@ def pipeline_steps_to_config(steps: List[Dict]) -> Dict[str, Any]:
             config["fix_types"] = step["enabled"]
         elif name == "scale":
             config["scaling"] = step["strategy"]
+        elif name == "encode":
+            config["encoding"] = step.get("columns") or step.get("column") or step["strategy"]
     return config

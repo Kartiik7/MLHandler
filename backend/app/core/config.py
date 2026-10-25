@@ -122,7 +122,7 @@ class PipelineConfig(BaseModel):
 			name = strategy.get("strategy") if isinstance(strategy, dict) else strategy
 			if not isinstance(name, str) or name.lower() not in {"mean", "median", "mode", "constant", "drop"}:
 				raise ValueError(f"column '{column}': strategy must be mean, median, mode, constant, or drop")
-			if name.lower() == "constant" and not isinstance(strategy, dict):
+			if name.lower() == "constant" and (not isinstance(strategy, dict) or "value" not in strategy):
 				raise ValueError(f"column '{column}': constant strategy requires {{'strategy': 'constant', 'value': ...}}")
 		return value
 

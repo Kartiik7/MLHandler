@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 
 class LineageTracker:
-    def __init__(self):
+    def __init__(self) -> None:
         self.events: List[Dict[str, Any]] = []
 
     def log(

@@ -54,7 +54,7 @@ class Storage(ABC):
 
 
 class LocalStorage(Storage):
-    def __init__(self, root: str):
+    def __init__(self, root: str) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
@@ -102,7 +102,7 @@ class LocalStorage(Storage):
 
 
 class S3Storage(Storage):
-    def __init__(self):
+    def __init__(self) -> None:
         import boto3
         from botocore.exceptions import ClientError
 

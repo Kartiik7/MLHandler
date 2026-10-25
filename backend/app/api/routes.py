@@ -1196,7 +1196,7 @@ async def compare_datasets(task_id_a: str, task_id_b: str) -> JSONResponse:
 
 
 @router.post("/api/outliers")
-async def detect_outliers(payload: dict) -> JSONResponse:
+async def detect_outliers(payload: Dict[str, Any]) -> JSONResponse:
     """Detect outliers from a processed file referenced by task_id."""
     task_id = payload.get("task_id")
     if not task_id:
@@ -1224,7 +1224,7 @@ async def detect_outliers(payload: dict) -> JSONResponse:
 
 
 @router.post("/api/remove-outliers")
-async def remove_outliers_endpoint(payload: dict) -> JSONResponse:
+async def remove_outliers_endpoint(payload: Dict[str, Any]) -> JSONResponse:
     """Remove outliers from processed CSV by task_id and selected columns."""
     task_id = payload.get("task_id")
     columns = payload.get("columns", [])
@@ -1283,7 +1283,7 @@ async def download_outlier_cleaned(task_id: str) -> FileResponse:
 
 
 @router.post("/validate-yaml")
-async def validate_yaml(payload: dict) -> JSONResponse:
+async def validate_yaml(payload: Dict[str, Any]) -> JSONResponse:
     """Validate user-provided pipeline YAML and return normalized steps."""
     yaml_string = payload.get("yaml", "")
     try:

@@ -2,7 +2,7 @@
 
 Provides functions to detect outliers in DataFrames using statistical methods.
 """
-from typing import Dict, List
+from typing import Any, Dict, List, Tuple
 import pandas as pd
 
 
@@ -168,7 +168,9 @@ def remove_outliers_iqr(df: pd.DataFrame) -> pd.DataFrame:
         return df.copy()
 
 
-def handle_outliers(df: pd.DataFrame, strategy: str = "none", threshold: float = 1.5):
+def handle_outliers(
+    df: pd.DataFrame, strategy: str = "none", threshold: float = 1.5
+) -> Tuple[pd.DataFrame, Dict[str, int]]:
     """Apply IQR outlier handling and return (dataframe, affected counts)."""
     result = df.copy()
     bounds = {}
@@ -194,7 +196,9 @@ def handle_outliers(df: pd.DataFrame, strategy: str = "none", threshold: float =
     return result, counts
 
 
-def get_outlier_summary(df: pd.DataFrame, outliers_dict: Dict[str, List[int]]) -> Dict[str, Dict]:
+def get_outlier_summary(
+    df: pd.DataFrame, outliers_dict: Dict[str, List[int]]
+) -> Dict[str, Dict[str, Any]]:
     """Generate a summary of outliers detected in the DataFrame.
     
     Args:

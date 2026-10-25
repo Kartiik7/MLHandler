@@ -75,7 +75,7 @@ def parse_pipeline_yaml(yaml_string: str) -> List[Dict[str, Any]]:
     return steps
 
 
-def pipeline_steps_to_config(steps: List[Dict]) -> Dict[str, Any]:
+def pipeline_steps_to_config(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Convert parsed pipeline steps to existing cleaning config format."""
     config: Dict[str, Any] = {}
     for step in steps:

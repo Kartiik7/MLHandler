@@ -35,7 +35,7 @@ class FieldMapper:
         }
     """
     
-    def __init__(self, schema: Optional[Dict[str, Any]] = None):
+    def __init__(self, schema: Optional[Dict[str, Any]] = None) -> None:
         """Initialize FieldMapper with a schema.
         
         Args:
@@ -160,7 +160,7 @@ class FieldMapper:
         Returns:
             Dictionary with mapping details for each column
         """
-        report = {
+        report: Dict[str, Any] = {
             "total_columns": len(df.columns),
             "mappings": {},
             "unmapped": []

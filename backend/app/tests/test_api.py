@@ -45,15 +45,16 @@ def test_download_and_column_stats(monkeypatch, tmp_path):
     storage = LocalStorage(str(tmp_path))
     monkeypatch.setattr(routes, "storage", storage)
     monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
-    storage.put_bytes("task-1.csv", b"a,b\n1,x\n2,y\n")
+    task_id = "11111111-1111-4111-8111-111111111111"
+    storage.put_bytes(f"{task_id}.csv", b"a,b\n1,x\n2,y\n")
     storage.put_bytes(
-        "task-1_report.json",
+        f"{task_id}_report.json",
         json.dumps({"semantic_types": {"a": "numeric"}}).encode(),
     )
 
     with TestClient(app) as client:
-        download = client.get("/download/task-1")
-        stats = client.get("/column-stats/task-1")
+        download = client.get(f"/download/{task_id}")
+        stats = client.get(f"/column-stats/{task_id}")
 
     assert download.status_code == 200
     assert download.content.startswith(b"a,b")
@@ -66,7 +67,7 @@ def test_download_missing_file_returns_404(monkeypatch, tmp_path):
     monkeypatch.setattr(routes, "storage", LocalStorage(str(tmp_path)))
     monkeypatch.setattr(routes, "storage_path", lambda key: str(routes.storage._path(key)))
     with TestClient(app) as client:
-        response = client.get("/download/missing")
+        response = client.get("/download/22222222-2222-4222-8222-222222222222")
     assert response.status_code == 404
 
 
@@ -74,14 +75,15 @@ def test_quality_score_includes_dimension_breakdown_without_removing_legacy_keys
     storage = LocalStorage(str(tmp_path))
     monkeypatch.setattr(routes, "storage", storage)
     monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
-    storage.put_bytes("quality.csv", b"value\n1\n2\n")
-    storage.put_bytes("quality_report.json", json.dumps({
+    task_id = "33333333-3333-4333-8333-333333333333"
+    storage.put_bytes(f"{task_id}.csv", b"value\n1\n2\n")
+    storage.put_bytes(f"{task_id}_report.json", json.dumps({
         "rows_before": 2, "rows_after": 2, "columns_before": 1, "duplicates_removed": 0,
         "columns_dropped": [], "_raw_clean_stats": {"missing_before": {"value": 0}},
         "profile": {"columns": {"value": {"is_numeric": True, "outlier_count": 0}}},
     }).encode())
     with TestClient(app) as client:
-        result = client.get("/quality-score/quality").json()
+        result = client.get(f"/quality-score/{task_id}").json()
     assert "quality_score" in result and "missing_score" in result
     assert set(result["dimensions"]) == {"completeness", "uniqueness", "validity", "consistency"}
     assert result["dimensions"]["completeness"]["score"] == 100
@@ -91,11 +93,13 @@ def test_compare_includes_schema_drift(monkeypatch, tmp_path):
     storage = LocalStorage(str(tmp_path))
     monkeypatch.setattr(routes, "storage", storage)
     monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
-    for task_id, csv_data in (("a", b"x\ny\n1\na\n"), ("b", b"x,z\n1,2\na,3\n")):
+    task_a = "44444444-4444-4444-8444-444444444444"
+    task_b = "55555555-5555-4555-8555-555555555555"
+    for task_id, csv_data in ((task_a, b"x\ny\n1\na\n"), (task_b, b"x,z\n1,2\na,3\n")):
         storage.put_bytes(f"{task_id}.csv", csv_data)
         storage.put_bytes(f"{task_id}_report.json", json.dumps({"load_metadata": {}, "profile": {"columns": {}}}).encode())
     with TestClient(app) as client:
-        result = client.get("/compare/a/b").json()
+        result = client.get(f"/compare/{task_a}/{task_b}").json()
     assert result["schema_drift"]["added_columns"] == ["z"]
     assert result["schema_drift"]["changed"] is True
 
@@ -111,7 +115,21 @@ def test_websocket_progress_flow(monkeypatch):
     monkeypatch.setattr(routes, "_get_task_info", lambda task_id: next(updates))
 
     with TestClient(app) as client:
-        with client.websocket_connect("/ws/task-1") as websocket:
+        with client.websocket_connect("/ws/66666666-6666-4666-8666-666666666666") as websocket:
             assert websocket.receive_json()["status"] == "pending"
             assert websocket.receive_json()["percent"] == 50
             assert websocket.receive_json()["status"] == "done"
+
+
+def test_file_routes_reject_non_uuid_task_ids(monkeypatch, tmp_path):
+    storage = LocalStorage(str(tmp_path))
+    monkeypatch.setattr(routes, "storage", storage)
+    monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
+    with TestClient(app) as client:
+        for route in ("/download/nope", "/lineage/nope", "/reproduce/nope", "/quality-score/nope"):
+            response = client.get(route)
+            assert response.status_code == 400, route
+        compare = client.get("/compare/nope/77777777-7777-4777-8777-777777777777")
+        assert compare.status_code == 400
+        body_task = client.post("/api/outliers", json={"task_id": "../../secret"})
+        assert body_task.status_code == 400

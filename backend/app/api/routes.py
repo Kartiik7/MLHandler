@@ -11,7 +11,7 @@ from threading import Lock
 
 import pandas as pd
 from celery.result import AsyncResult
-from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from kombu.exceptions import OperationalError
 from fastapi.responses import FileResponse, Response
 from starlette.responses import JSONResponse
@@ -28,8 +28,32 @@ from app.core.config import (
 from app.core.logger import get_logger
 from app.services.storage import materialize, save_upload, storage, temporary_path
 from app.services.upload_validation import sanitize_upload_filename, validate_csv_content
+from starlette.requests import HTTPConnection
 
-router = APIRouter()
+
+
+def _validate_task_id(task_id: Any) -> str:
+    """Require a canonical UUID before using an identifier in storage keys."""
+    if not isinstance(task_id, str):
+        raise HTTPException(status_code=400, detail="task_id must be a UUID")
+    try:
+        parsed = uuid.UUID(task_id)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail="task_id must be a UUID") from exc
+    if str(parsed) != task_id.lower():
+        raise HTTPException(status_code=400, detail="task_id must be a canonical UUID")
+    return str(parsed)
+
+
+async def _validate_path_task_ids(connection: HTTPConnection) -> None:
+    if connection.scope["type"] == "websocket":
+        return
+    for name, value in connection.path_params.items():
+        if name.startswith("task_id"):
+            _validate_task_id(value)
+
+
+router = APIRouter(dependencies=[Depends(_validate_path_task_ids)])
 logger = get_logger("api.routes")
 
 _upload_attempts: dict[str, deque[float]] = defaultdict(deque)
@@ -217,6 +241,11 @@ async def task_status(task_id: str) -> JSONResponse:
 @router.websocket("/ws/{task_id}")
 async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
     """Stream task progress updates over WebSocket."""
+    try:
+        _validate_task_id(task_id)
+    except HTTPException:
+        await websocket.close(code=4400, reason="task_id must be a UUID")
+        return
     await websocket.accept()
     try:
         while True:
@@ -1147,6 +1176,7 @@ async def detect_outliers(payload: dict) -> JSONResponse:
     task_id = payload.get("task_id")
     if not task_id:
         return JSONResponse(status_code=400, content={"error": "task_id required"})
+    task_id = _validate_task_id(task_id)
 
     csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
@@ -1176,6 +1206,7 @@ async def remove_outliers_endpoint(payload: dict) -> JSONResponse:
 
     if not task_id:
         return JSONResponse(status_code=400, content={"error": "task_id required"})
+    task_id = _validate_task_id(task_id)
 
     if columns is not None and not isinstance(columns, list):
         return JSONResponse(status_code=400, content={"error": "columns must be a list"})

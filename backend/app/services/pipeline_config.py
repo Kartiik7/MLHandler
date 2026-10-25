@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, cast
 
 import yaml
 
@@ -52,13 +52,24 @@ def parse_pipeline_yaml(yaml_string: str) -> List[Dict[str, Any]]:
     for raw_step in raw_steps:
         if not isinstance(raw_step, dict) or "step" not in raw_step:
             raise ValueError(f"Each step must have a 'step' key: {raw_step}")
-        step_name = raw_step["step"]
+        step_config = cast(Dict[str, Any], raw_step)
+        step_name = step_config["step"]
         if step_name not in DEFAULT_STEP_CONFIGS:
             raise ValueError(f"Unknown step: {step_name}")
-        unknown_keys = set(raw_step) - STEP_KEYS[step_name]
+        unknown_keys = set(step_config) - STEP_KEYS[step_name]
         if unknown_keys:
             raise ValueError(f"Unknown keys for step '{step_name}': {sorted(unknown_keys)}")
-        merged = {**DEFAULT_STEP_CONFIGS[step_name], **raw_step}
+        strategy = step_config.get("strategy")
+        allowed_strategies = {
+            "impute": {"mean", "median", "mode", "constant", "drop"},
+            "remove_outliers": {"flag", "clip", "remove"},
+            "scale": {"none", "min-max", "standard"},
+            "encode": {"none", "one-hot", "ordinal", "frequency"},
+        }
+        if step_name in allowed_strategies and strategy is not None and strategy not in allowed_strategies[step_name]:
+            raise ValueError(f"Invalid strategy '{strategy}' for step '{step_name}'")
+        defaults = cast(Dict[str, Any], DEFAULT_STEP_CONFIGS[step_name])
+        merged = {**defaults, **step_config}
         steps.append(merged)
 
     return steps

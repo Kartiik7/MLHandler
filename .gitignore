@@ -44,6 +44,7 @@ backend/app/temp/
 backend/app/logs/
 backend/logs/
 logs/
+backend/.pytest-tmp/
 
 # Node / React
 node_modules/

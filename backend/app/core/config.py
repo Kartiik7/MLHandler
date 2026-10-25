@@ -110,9 +110,15 @@ class PipelineConfig(BaseModel):
 	outlier_threshold: float = 1.5
 	scaling: str = "none"
 	encoding: Any = "none"
+	schema: Optional[Dict[str, Any]] = None
+	missing_strategy: Optional[str] = None
+	remove_outliers: bool = False
+	outlier_method: str = "iqr"
+	fix_types: Optional[bool] = None
+	empty_col_threshold: Optional[float] = None
 
 	class Config:
-		extra = "allow"
+		extra = "forbid"
 	
 	@validator("imputation")
 	def validate_imputation(cls, value):

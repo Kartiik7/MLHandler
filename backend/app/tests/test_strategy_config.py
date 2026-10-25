@@ -28,6 +28,11 @@ def test_invalid_transformation_config_has_actionable_error(key, value):
         get_validated_config({key: value})
 
 
+def test_config_rejects_unknown_keys():
+    with pytest.raises(ValueError, match="unknown_option"):
+        get_validated_config({"unknown_option": True})
+
+
 def test_outlier_clip_and_flag_options():
     frame = pd.DataFrame({"x": [1, 2, 3, 100]})
     clipped, counts = handle_outliers(frame, "clip")

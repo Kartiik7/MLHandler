@@ -27,6 +27,7 @@ from app.core.config import (
 )
 from app.core.logger import get_logger
 from app.services.storage import materialize, save_upload, storage, temporary_path
+from app.services.upload_validation import sanitize_upload_filename, validate_csv_content
 
 router = APIRouter()
 logger = get_logger("api.routes")
@@ -76,12 +77,10 @@ async def upload_csv(
 ) -> JSONResponse:
     """Accept CSV upload, enqueue Celery task, and return task_id immediately."""
     _authorize_upload(request.client.host if request.client else "unknown", x_api_key)
-    filename = file.filename or ""
-    allowed_types = {"text/csv", "application/csv", "application/vnd.ms-excel", "text/plain"}
-    if not filename.lower().endswith(".csv") or (
-        file.content_type and file.content_type not in allowed_types
-    ):
+    submitted_filename = file.filename or ""
+    if not submitted_filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Uploaded file must be CSV")
+    filename = sanitize_upload_filename(submitted_filename)
     if request.headers.get("content-length"):
         try:
             if int(request.headers["content-length"]) > MAX_UPLOAD_SIZE + 1024 * 1024:
@@ -123,6 +122,11 @@ async def upload_csv(
 
     if len(file_bytes) > int(MAX_UPLOAD_SIZE):
         raise HTTPException(status_code=413, detail="Uploaded file too large")
+
+    try:
+        validate_csv_content(file_bytes, file.content_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     upload_key = f"uploads/{uuid.uuid4().hex}.csv"
     save_upload(file_bytes, upload_key)

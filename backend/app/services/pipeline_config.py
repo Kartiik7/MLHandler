@@ -14,6 +14,18 @@ DEFAULT_STEP_CONFIGS = {
     "drop_empty_columns": {"threshold": 0.9},
 }
 
+PIPELINE_KEYS = {"name", "version", "steps"}
+STEP_KEYS = {
+    "impute": {"step", "strategy", "apply_to", "column", "value"},
+    "deduplicate": {"step", "subset"},
+    "trim_whitespace": {"step", "apply_to"},
+    "remove_outliers": {"step", "method", "threshold", "strategy"},
+    "scale": {"step", "strategy"},
+    "type_inference": {"step", "enabled"},
+    "drop_empty_columns": {"step", "threshold"},
+    "encode": {"step", "strategy", "column", "columns"},
+}
+
 
 def parse_pipeline_yaml(yaml_string: str) -> List[Dict[str, Any]]:
     """Parse YAML pipeline config and fill defaults per step."""
@@ -25,7 +37,11 @@ def parse_pipeline_yaml(yaml_string: str) -> List[Dict[str, Any]]:
     if not isinstance(config, dict):
         raise ValueError("YAML must define an object with a 'pipeline.steps' key")
 
-    if "pipeline" not in config or "steps" not in config["pipeline"]:
+    if set(config) != {"pipeline"} or not isinstance(config["pipeline"], dict):
+        raise ValueError("YAML must contain only a 'pipeline' object")
+    if set(config["pipeline"]) - PIPELINE_KEYS:
+        raise ValueError(f"Unknown pipeline keys: {sorted(set(config['pipeline']) - PIPELINE_KEYS)}")
+    if "steps" not in config["pipeline"]:
         raise ValueError("YAML must contain a 'pipeline.steps' key")
 
     raw_steps = config["pipeline"]["steps"]
@@ -39,6 +55,9 @@ def parse_pipeline_yaml(yaml_string: str) -> List[Dict[str, Any]]:
         step_name = raw_step["step"]
         if step_name not in DEFAULT_STEP_CONFIGS:
             raise ValueError(f"Unknown step: {step_name}")
+        unknown_keys = set(raw_step) - STEP_KEYS[step_name]
+        if unknown_keys:
+            raise ValueError(f"Unknown keys for step '{step_name}': {sorted(unknown_keys)}")
         merged = {**DEFAULT_STEP_CONFIGS[step_name], **raw_step}
         steps.append(merged)
 

@@ -104,6 +104,12 @@ async def upload_csv(
             raise HTTPException(status_code=400, detail=f"Invalid config JSON: {exc.msg}") from exc
 
     try:
+        from app.core.config import get_validated_config
+        config_dict = get_validated_config(config_dict)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid config: {exc}") from exc
+
+    try:
         chunks: list[bytes] = []
         total_size = 0
         while chunk := await file.read(UPLOAD_CHUNK_SIZE_BYTES):

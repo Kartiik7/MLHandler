@@ -301,28 +301,45 @@ def process_csv_task(
             details=clean_stats,
         )
 
-        if config.get("remove_outliers"):
-            _update(62, "Removing outliers")
-            from app.services.outlier_detector import remove_outliers_iqr
+        outlier_strategy = config.get("outlier_handling", "none")
+        if config.get("remove_outliers") and outlier_strategy == "none":
+            outlier_strategy = "remove"
+        if outlier_strategy != "none":
+            _update(62, "Handling outliers")
+            from app.services.outlier_detector import handle_outliers
 
             rows_before = len(df)
-            numeric_cols = df.select_dtypes(include=["number"]).columns
-            df = remove_outliers_iqr(df)
+            df, outlier_counts = handle_outliers(
+                df, outlier_strategy, float(config.get("outlier_threshold", 1.5))
+            )
             tracker.log(
-                action="outliers_removed",
-                reason="IQR method, threshold 1.5",
+                action=f"outliers_{outlier_strategy}",
+                reason=f"IQR method, threshold {config.get('outlier_threshold', 1.5)}",
                 count=rows_before - len(df),
-                details={"columns_affected": list(numeric_cols)},
+                details={"columns_affected": outlier_counts, "strategy": outlier_strategy},
             )
         else:
             tracker.log(
-                action="outliers_removed",
+                action="outliers_none",
                 reason="Skipped because remove_outliers was disabled",
                 count=0,
                 details={"enabled": False},
             )
 
         _update(70, "Validating dataset")
+
+        scaling = config.get("scaling", "none")
+        if scaling != "none":
+            numeric_cols = df.select_dtypes(include=["number"]).columns
+            for col in numeric_cols:
+                minimum, maximum = df[col].min(), df[col].max()
+                if scaling == "min-max":
+                    spread = maximum - minimum
+                    df[col] = (df[col] - minimum) / spread if spread else 0.0
+                elif scaling == "standard":
+                    std = df[col].std(ddof=0)
+                    df[col] = (df[col] - df[col].mean()) / std if std else 0.0
+            tracker.log("scaled", f"Scaling strategy: {scaling}", len(df) * len(numeric_cols), details={"strategy": scaling, "columns": list(numeric_cols)})
 
         from app.services.validator import validate_dataframe, validate_schema
 

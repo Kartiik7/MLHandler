@@ -168,6 +168,32 @@ def remove_outliers_iqr(df: pd.DataFrame) -> pd.DataFrame:
         return df.copy()
 
 
+def handle_outliers(df: pd.DataFrame, strategy: str = "none", threshold: float = 1.5):
+    """Apply IQR outlier handling and return (dataframe, affected counts)."""
+    result = df.copy()
+    bounds = {}
+    masks = {}
+    for column in result.select_dtypes(include=["number"]).columns:
+        values = result[column]
+        q1, q3 = values.quantile([0.25, 0.75])
+        spread = q3 - q1
+        low, high = q1 - threshold * spread, q3 + threshold * spread
+        bounds[column] = (low, high)
+        masks[column] = (values < low) | (values > high)
+    counts = {str(col): int(mask.sum()) for col, mask in masks.items() if mask.any()}
+    if strategy == "clip":
+        for column, (low, high) in bounds.items():
+            result[column] = result[column].clip(lower=low, upper=high)
+    elif strategy == "remove" and masks:
+        result = result.loc[~pd.DataFrame(masks, index=result.index).any(axis=1)].reset_index(drop=True)
+    elif strategy == "flag":
+        for column, mask in masks.items():
+            result[f"{column}_outlier"] = mask.astype(bool)
+    elif strategy != "none":
+        raise ValueError(f"Unsupported outlier strategy: {strategy}")
+    return result, counts
+
+
 def get_outlier_summary(df: pd.DataFrame, outliers_dict: Dict[str, List[int]]) -> Dict[str, Dict]:
     """Generate a summary of outliers detected in the DataFrame.
     

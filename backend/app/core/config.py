@@ -9,6 +9,7 @@ from typing import Optional, Dict, Any
 import os
 import json
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field, ValidationError, validator
 
 BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 load_dotenv(os.path.join(BACKEND_ROOT, ".env"))
@@ -89,7 +90,61 @@ DEFAULT_CLEANING_RULES: Dict[str, Any] = {
 	"trim_strings": True,
 	"drop_empty_columns": True,
 	"convert_types": True,
+	"imputation": {},
+	"outlier_handling": "none",
+	"outlier_threshold": 1.5,
+	"scaling": "none",
 }
+
+
+class PipelineConfig(BaseModel):
+	"""Validated user-facing transformation options."""
+	fill_missing_numeric: str = "median"
+	fill_missing_categorical: str = "mode"
+	drop_duplicates: bool = True
+	trim_strings: bool = True
+	drop_empty_columns: bool = True
+	convert_types: bool = True
+	imputation: Dict[str, Any] = Field(default_factory=dict)
+	outlier_handling: str = "none"
+	outlier_threshold: float = 1.5
+	scaling: str = "none"
+	encoding: Any = "none"
+
+	class Config:
+		extra = "allow"
+	
+	@validator("imputation")
+	def validate_imputation(cls, value):
+		if not isinstance(value, dict):
+			raise ValueError("must be an object mapping column names to strategies")
+		for column, strategy in value.items():
+			name = strategy.get("strategy") if isinstance(strategy, dict) else strategy
+			if not isinstance(name, str) or name.lower() not in {"mean", "median", "mode", "constant", "drop"}:
+				raise ValueError(f"column '{column}': strategy must be mean, median, mode, constant, or drop")
+			if name.lower() == "constant" and not isinstance(strategy, dict):
+				raise ValueError(f"column '{column}': constant strategy requires {{'strategy': 'constant', 'value': ...}}")
+		return value
+
+	@validator("outlier_handling")
+	def validate_outlier_handling(cls, value):
+		value = value.lower() if isinstance(value, str) else value
+		if value not in {"none", "flag", "clip", "remove"}:
+			raise ValueError("must be one of none, flag, clip, remove")
+		return value
+
+	@validator("scaling")
+	def validate_scaling(cls, value):
+		value = value.lower() if isinstance(value, str) else value
+		if value not in {"none", "min-max", "standard"}:
+			raise ValueError("must be one of none, min-max, standard")
+		return value
+
+	@validator("outlier_threshold")
+	def validate_threshold(cls, value):
+		if value <= 0:
+			raise ValueError("must be greater than zero")
+		return value
 
 
 def get_validated_config(user_config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -103,7 +158,14 @@ def get_validated_config(user_config: Optional[Dict[str, Any]] = None) -> Dict[s
 			raise ValueError("user_config must be a dict")
 		cfg.update(user_config)
 
-	# Validate fill strategies
+	try:
+		model = PipelineConfig(**cfg)
+		cfg = model.dict()
+	except ValidationError as exc:
+		errors = "; ".join(f"{'.'.join(str(p) for p in item['loc'])}: {item['msg']}" for item in exc.errors())
+		raise ValueError(f"Invalid config: {errors}") from exc
+
+	# Validate legacy fill strategies
 	num_allowed = {"median", "mean", "mode", "fixed"}
 	cat_allowed = {"mode", "unknown", "none", "fixed"}
 

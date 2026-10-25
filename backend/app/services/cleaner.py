@@ -125,59 +125,52 @@ def clean_dataframe(df: pd.DataFrame, overrides: Optional[Dict[str, Any]] = None
 	else:
 		stats["duplicates_removed"] = 0
 
-	# Impute numeric columns based on config strategy
+	# Impute numeric and categorical columns. Per-column options override legacy defaults.
 	num_cols = working.select_dtypes(include=[np.number]).columns.tolist()
 	num_strategy = str(rules.get("fill_missing_numeric", "median")).lower()
-	for col in num_cols:
+	# Per-column imputation accepts either a strategy string or {strategy, value}.
+	column_strategies = rules.get("imputation", {}) or {}
+	for col in list(working.columns):
+		if pd.api.types.is_datetime64_any_dtype(working[col]):
+			continue
+		strategy_spec = column_strategies.get(str(col))
+		if isinstance(strategy_spec, dict):
+			strategy = str(strategy_spec.get("strategy", "mode")).lower()
+			constant = strategy_spec.get("value")
+		else:
+			strategy = str(strategy_spec or (num_strategy if col in num_cols else rules.get("fill_missing_categorical", "mode"))).lower()
+			constant = rules.get("imputation_constant")
 		missing_before = int(working[col].isna().sum())
-		if missing_before > 0:
-			if num_strategy == "median":
-				fill_val = working[col].median()
-			elif num_strategy == "mean":
-				fill_val = working[col].mean()
-			elif num_strategy == "zero":
-				fill_val = 0
-			else:
-				# unsupported or 'none' -> skip imputation
-				fill_val = None
-
-			if fill_val is not None and not pd.isna(fill_val):
-				working[col] = working[col].fillna(fill_val)
-				stats["imputed"][str(col)] = int(missing_before)
-
-	# Impute categorical columns based on config strategy
-	cat_strategy = str(rules.get("fill_missing_categorical", "mode")).lower()
-	cat_cols = [c for c in working.columns if c not in num_cols and not pd.api.types.is_datetime64_any_dtype(working[c])]
-	for col in cat_cols:
-		missing_before = int(working[col].isna().sum())
-		if missing_before > 0:
+		if missing_before == 0:
+			continue
+		if strategy == "drop":
+			working.drop(columns=[col], inplace=True)
+			stats["dropped_columns"].append(str(col))
+			continue
+		if strategy == "mean" and pd.api.types.is_numeric_dtype(working[col]):
+			fill_val = working[col].mean()
+		elif strategy == "median" and pd.api.types.is_numeric_dtype(working[col]):
+			fill_val = working[col].median()
+		elif strategy == "mode":
+			mode_vals = working[col].mode(dropna=True)
+			fill_val = mode_vals.iloc[0] if len(mode_vals) else None
+		elif strategy == "constant":
+			fill_val = constant
+		elif strategy == "zero":
+			fill_val = 0
+		elif strategy == "unknown":
+			fill_val = "Unknown"
+		elif strategy == "fixed":
+			fill_val = rules.get("fixed_value")
+		else:
 			fill_val = None
-			if cat_strategy == "mode":
-				try:
-					mode_vals = working[col].mode(dropna=True)
-					if len(mode_vals) > 0 and not pd.isna(mode_vals.iloc[0]):
-						fill_val = mode_vals.iloc[0]
-				except Exception:
-					fill_val = None
-				if fill_val is None:
-					fill_val = "Unknown"
-			elif cat_strategy == "unknown":
-				fill_val = "Unknown"
-			elif cat_strategy == "none":
-				fill_val = None
-			else:
-				# unsupported strategy -> fall back to mode/Unknown
-				try:
-					mode_vals = working[col].mode(dropna=True)
-					if len(mode_vals) > 0 and not pd.isna(mode_vals.iloc[0]):
-						fill_val = mode_vals.iloc[0]
-				except Exception:
-					fill_val = "Unknown"
+		if fill_val is not None and not pd.isna(fill_val):
+			working[col] = working[col].fillna(fill_val)
+			stats["imputed"][str(col)] = missing_before
 
-			if fill_val is not None:
-				working[col] = working[col].fillna(fill_val)
-				stats["imputed"][str(col)] = int(missing_before)
-
+	# Legacy categorical strategy is applied above, preserving old config behavior.
+	cat_strategy = str(rules.get("fill_missing_categorical", "mode")).lower()
+	cat_cols = []
 	# Record missing after per column
 	for col in working.columns:
 		stats["missing_after"][str(col)] = int(working[col].isna().sum())

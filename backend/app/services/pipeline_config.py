@@ -7,7 +7,8 @@ DEFAULT_STEP_CONFIGS = {
     "impute": {"strategy": "median", "apply_to": "numeric"},
     "deduplicate": {"subset": "all"},
     "trim_whitespace": {"apply_to": "all"},
-    "remove_outliers": {"method": "iqr", "threshold": 1.5},
+    "remove_outliers": {"method": "iqr", "threshold": 1.5, "strategy": "remove"},
+    "scale": {"strategy": "none"},
     "type_inference": {"enabled": True},
     "drop_empty_columns": {"threshold": 0.9},
 }
@@ -49,9 +50,13 @@ def pipeline_steps_to_config(steps: List[Dict]) -> Dict[str, Any]:
     for step in steps:
         name = step["step"]
         if name == "impute":
-            config["missing_strategy"] = step["strategy"]
+            if step.get("column"):
+                config.setdefault("imputation", {})[step["column"]] = step["strategy"]
+            else:
+                target = step.get("apply_to", "numeric")
+                config["fill_missing_numeric" if target == "numeric" else "fill_missing_categorical"] = step["strategy"]
         elif name == "remove_outliers":
-            config["remove_outliers"] = True
+            config["outlier_handling"] = step.get("strategy", "remove")
             config["outlier_method"] = step["method"]
             config["outlier_threshold"] = step["threshold"]
         elif name == "deduplicate":
@@ -60,4 +65,6 @@ def pipeline_steps_to_config(steps: List[Dict]) -> Dict[str, Any]:
             config["empty_col_threshold"] = step["threshold"]
         elif name == "type_inference":
             config["fix_types"] = step["enabled"]
+        elif name == "scale":
+            config["scaling"] = step["strategy"]
     return config

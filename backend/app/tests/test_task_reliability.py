@@ -48,3 +48,27 @@ def test_websocket_sends_terminal_error_if_result_backend_poll_fails(monkeypatch
     assert message["status"] == "error"
     assert message["stage"] == "Failed"
     assert "unavailable" in message["error"]
+
+
+def test_scheduled_cleanup_deletes_only_artifacts_past_ttl(monkeypatch, tmp_path):
+    import os
+    import time
+
+    import app.tasks as task_module
+    from app.services.storage import LocalStorage
+
+    test_storage = LocalStorage(str(tmp_path))
+    test_storage.put_bytes("old.csv", b"old")
+    test_storage.put_bytes("new.csv", b"new")
+    old_time = time.time() - 120
+    os.utime(tmp_path / "old.csv", (old_time, old_time))
+    monkeypatch.setattr(task_module, "storage", test_storage)
+    monkeypatch.setattr(task_module, "DOWNLOADS_TTL_SECONDS", 60)
+
+    result = task_module.cleanup_downloads_task.run()
+    assert result == {"deleted": 1}
+    assert not test_storage.exists("old.csv")
+    assert test_storage.exists("new.csv")
+
+    schedule = celery_app.conf.beat_schedule["cleanup-old-downloads"]
+    assert schedule["task"] == "app.tasks.cleanup_downloads_task"

@@ -71,6 +71,13 @@ def storage_path(key: str) -> str:
     return materialize(key)
 
 
+def _error_response(status_code: int, message: Any, **extra: Any) -> JSONResponse:
+    error_text = str(message)
+    body: Dict[str, Any] = {"error": error_text, "detail": error_text}
+    body.update(extra)
+    return JSONResponse(status_code=status_code, content=body)
+
+
 def _authorize_upload(client_ip: str) -> None:
     now = time.monotonic()
     with _upload_rate_lock:
@@ -188,12 +195,12 @@ async def download_file(task_id: str, format: str = "csv") -> FileResponse:
     }
 
     if format not in format_map:
-        return JSONResponse(status_code=400, content={"error": f"Unknown format: {format}"})
+        return _error_response(400, f"Unknown format: {format}")
 
     filename, media_type, download_name = format_map[format]
     path = storage_path(filename)
     if not os.path.exists(path):
-        return JSONResponse(status_code=404, content={"error": "File not found"})
+        return _error_response(404, "File not found")
 
     return FileResponse(path=path, media_type=media_type, filename=download_name)
 
@@ -253,8 +260,8 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
         while True:
             try:
                 res = await asyncio.to_thread(_get_task_info, task_id)
-            except Exception:
-                logger.exception("Task %s status polling failed", task_id)
+            except (OSError, RuntimeError, TimeoutError, ConnectionError, ValueError) as exc:
+                logger.exception("Task status polling failed", extra={"task_id": task_id, "event": "task_status_poll_failed"})
                 try:
                     await websocket.send_json(
                         {
@@ -312,7 +319,7 @@ async def websocket_progress(websocket: WebSocket, task_id: str) -> None:
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected for task %s", task_id)
     except (OSError, pd.errors.ParserError, UnicodeError, ValueError) as exc:
-        logger.exception("WebSocket error for task %s: %s", task_id, exc)
+        logger.exception("WebSocket error: %s", exc, extra={"task_id": task_id, "event": "websocket_error"})
         try:
             await websocket.send_json({"status": "error", "error": str(exc)})
         except (WebSocketDisconnect, RuntimeError, OSError):
@@ -324,7 +331,7 @@ async def get_lineage(task_id: str) -> JSONResponse:
     """Return lineage JSON generated for a processed task."""
     lineage_path = storage_path(f"{task_id}_lineage.json")
     if not os.path.exists(lineage_path):
-        return JSONResponse(status_code=404, content={"error": "Lineage not found"})
+        return _error_response(404, "Lineage not found")
 
     with open(lineage_path, "r", encoding="utf-8") as fh:
         return JSONResponse(content=_sanitize_json(json.load(fh)))
@@ -336,7 +343,7 @@ async def download_reproduction_script(task_id: str) -> Response:
     lineage_path = storage_path(f"{task_id}_lineage.json")
     report_path = storage_path(f"{task_id}_report.json")
     if not os.path.exists(lineage_path) or not os.path.exists(report_path):
-        return JSONResponse(status_code=404, content={"error": "Lineage or report not found"})
+        return _error_response(404, "Lineage or report not found")
     with open(lineage_path, "r", encoding="utf-8") as fh:
         lineage = json.load(fh)
     with open(report_path, "r", encoding="utf-8") as fh:
@@ -359,7 +366,7 @@ async def column_stats(task_id: str) -> JSONResponse:
 
     try:
         df = pd.read_csv(csv_path)
-    except Exception as exc:
+    except (OSError, pd.errors.ParserError, UnicodeError, ValueError) as exc:
         logger.exception("Failed to load CSV from %s: %s", csv_path, exc)
         raise HTTPException(status_code=500, detail=f"Failed to load CSV: {str(exc)}")
 
@@ -469,23 +476,23 @@ async def column_histogram(task_id: str, column: str, bins: int = 10) -> JSONRes
     if not (2 <= bins <= 100):
         return JSONResponse(
             status_code=422,
-            content={"error": "bins must be between 2 and 100"},
+            content={"error": "bins must be between 2 and 100", "detail": "bins must be between 2 and 100"},
         )
 
     csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
-        return JSONResponse(status_code=404, content={"error": "Processed file not found"})
+        return _error_response(404, "Processed file not found")
 
     try:
         df = pd.read_csv(csv_path)
-    except Exception as exc:
+    except (OSError, pd.errors.ParserError, UnicodeError, ValueError) as exc:
         logger.exception("histogram: failed to load CSV %s: %s", csv_path, exc)
-        return JSONResponse(status_code=500, content={"error": f"Failed to load CSV: {exc}"})
+        return _error_response(500, f"Failed to load CSV: {exc}")
 
     if column not in df.columns:
         return JSONResponse(
             status_code=400,
-            content={"error": f"Column '{column}' not found in dataset"},
+            content={"error": f"Column '{column}' not found in dataset", "detail": f"Column '{column}' not found in dataset"},
         )
 
     col_series = df[column]
@@ -494,7 +501,8 @@ async def column_histogram(task_id: str, column: str, bins: int = 10) -> JSONRes
         return JSONResponse(
             status_code=400,
             content={
-                "error": f"Column '{column}' is not numeric (dtype: {col_series.dtype})"
+                "error": f"Column '{column}' is not numeric (dtype: {col_series.dtype})",
+                "detail": f"Column '{column}' is not numeric (dtype: {col_series.dtype})",
             },
         )
 
@@ -594,7 +602,7 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
     if not (2 <= max_columns <= 60):
         return JSONResponse(
             status_code=422,
-            content={"error": "max_columns must be between 2 and 60"},
+            content={"error": "max_columns must be between 2 and 60", "detail": "max_columns must be between 2 and 60"},
         )
 
     # ── Try loading pre-computed correlation from report JSON ─────────────────
@@ -620,19 +628,19 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
                     }
                     return JSONResponse(content=_sanitize_json(trimmed))
                 return JSONResponse(content=_sanitize_json(pre_computed))
-        except Exception as exc:
-            logger.warning("Failed to load pre-computed correlation from report for task %s: %s", task_id, exc)
+        except (OSError, json.JSONDecodeError, UnicodeError, TypeError, ValueError) as exc:
+            logger.warning("Failed to load pre-computed correlation from report: %s", exc, extra={"task_id": task_id})
 
     # ── Load processed CSV ────────────────────────────────────────────────────
     csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
-        return JSONResponse(status_code=404, content={"error": "Processed file not found"})
+        return _error_response(404, "Processed file not found")
 
     try:
         df = pd.read_csv(csv_path)
-    except Exception as exc:
+    except (OSError, pd.errors.ParserError, UnicodeError, ValueError) as exc:
         logger.exception("correlation: failed to load CSV %s: %s", csv_path, exc)
-        return JSONResponse(status_code=500, content={"error": f"Failed to load CSV: {exc}"})
+        return _error_response(500, f"Failed to load CSV: {exc}")
 
     # ── Select numeric columns only ───────────────────────────────────────────
     numeric_df = df.select_dtypes(include="number")
@@ -686,9 +694,9 @@ async def column_correlation_matrix(task_id: str, max_columns: int = 25) -> JSON
     # ── Compute Pearson correlation ────────────────────────────────────────────
     try:
         corr_matrix = numeric_df.corr(method="pearson", numeric_only=True)
-    except Exception as exc:
+    except (ValueError, TypeError, FloatingPointError) as exc:
         logger.exception("correlation: corr() failed for task %s: %s", task_id, exc)
-        return JSONResponse(status_code=500, content={"error": f"Correlation computation failed: {exc}"})
+        return _error_response(500, f"Correlation computation failed: {exc}")
 
     columns: list[str] = [str(c) for c in corr_matrix.columns]
 
@@ -724,15 +732,15 @@ async def get_quality_score(task_id: str) -> JSONResponse:
     csv_path = storage_path(f"{task_id}.csv")
 
     if not os.path.exists(report_path) or not os.path.exists(csv_path):
-        return JSONResponse(status_code=404, content={"error": "Processed dataset files not found"})
+        return _error_response(404, "Processed dataset files not found")
 
     try:
         with open(report_path, "r", encoding="utf-8") as fh:
             report = json.load(fh)
         df = pd.read_csv(csv_path)
-    except Exception as exc:
+    except (OSError, json.JSONDecodeError, UnicodeError, ValueError, TypeError) as exc:
         logger.exception("Failed to load processed dataset files for task %s: %s", task_id, exc)
-        return JSONResponse(status_code=500, content={"error": f"Failed to load dataset files: {exc}"})
+        return _error_response(500, f"Failed to load dataset files: {exc}")
 
     # 1. Missing Score
     missing_before = report.get("_raw_clean_stats", {}).get("missing_before", {}) or {}
@@ -892,13 +900,13 @@ async def list_datasets() -> JSONResponse:
                             "columns": int(report.get("columns_after", 0)),
                             "processed_at": processed_at,
                         })
-                    except Exception as exc:
+                    except (OSError, json.JSONDecodeError, UnicodeError, ValueError, TypeError) as exc:
                         logger.warning("Failed to parse report %s: %s", filename, exc)
                         
         datasets.sort(key=lambda x: x["processed_at"], reverse=True)
-    except Exception as exc:
+    except (OSError, ValueError, TypeError) as exc:
         logger.exception("Failed to list datasets in history: %s", exc)
-        return JSONResponse(status_code=500, content={"error": f"Failed to list history: {exc}"})
+        return _error_response(500, f"Failed to list history: {exc}")
 
     return JSONResponse(content=datasets)
 
@@ -914,7 +922,7 @@ async def compare_datasets(task_id_a: str, task_id_b: str) -> JSONResponse:
     csv_path_b = storage_path(f"{task_id_b}.csv")
 
     if not all(os.path.exists(p) for p in (report_path_a, csv_path_a, report_path_b, csv_path_b)):
-        return JSONResponse(status_code=404, content={"error": "One or both datasets were not found in history"})
+        return _error_response(404, "One or both datasets were not found in history")
 
     try:
         with open(report_path_a, "r", encoding="utf-8") as fh:
@@ -924,9 +932,9 @@ async def compare_datasets(task_id_a: str, task_id_b: str) -> JSONResponse:
             
         df_a = pd.read_csv(csv_path_a)
         df_b = pd.read_csv(csv_path_b)
-    except Exception as exc:
+    except (OSError, pd.errors.ParserError, UnicodeError, ValueError, TypeError) as exc:
         logger.exception("Failed to load datasets for comparison: %s", exc)
-        return JSONResponse(status_code=500, content={"error": f"Failed to load dataset files: {exc}"})
+        return _error_response(500, f"Failed to load dataset files: {exc}")
 
     filename_a = report_a.get("load_metadata", {}).get("filename", f"dataset_{task_id_a[:8]}.csv")
     filename_b = report_b.get("load_metadata", {}).get("filename", f"dataset_{task_id_b[:8]}.csv")
@@ -1192,12 +1200,12 @@ async def detect_outliers(payload: dict) -> JSONResponse:
     """Detect outliers from a processed file referenced by task_id."""
     task_id = payload.get("task_id")
     if not task_id:
-        return JSONResponse(status_code=400, content={"error": "task_id required"})
+        return _error_response(400, "task_id required")
     task_id = _validate_task_id(task_id)
 
     csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
-        return JSONResponse(status_code=404, content={"error": "Processed file not found"})
+        return _error_response(404, "Processed file not found")
 
     from app.services.outlier_detector import detect_outliers_iqr, get_outlier_summary
 
@@ -1222,15 +1230,15 @@ async def remove_outliers_endpoint(payload: dict) -> JSONResponse:
     columns = payload.get("columns", [])
 
     if not task_id:
-        return JSONResponse(status_code=400, content={"error": "task_id required"})
+        return _error_response(400, "task_id required")
     task_id = _validate_task_id(task_id)
 
     if columns is not None and not isinstance(columns, list):
-        return JSONResponse(status_code=400, content={"error": "columns must be a list"})
+        return _error_response(400, "columns must be a list")
 
     csv_path = storage_path(f"{task_id}.csv")
     if not os.path.exists(csv_path):
-        return JSONResponse(status_code=404, content={"error": "File not found"})
+        return _error_response(404, "File not found")
 
     from app.services.outlier_detector import detect_outliers_iqr
 
@@ -1269,7 +1277,7 @@ async def download_outlier_cleaned(task_id: str) -> FileResponse:
     """Download CSV generated by the outlier-removal endpoint."""
     path = storage_path(f"{task_id}_no_outliers.csv")
     if not os.path.exists(path):
-        return JSONResponse(status_code=404, content={"error": "Not found"})
+        return _error_response(404, "Not found")
 
     return FileResponse(path=path, media_type="text/csv", filename="cleaned_no_outliers.csv")
 
@@ -1284,4 +1292,4 @@ async def validate_yaml(payload: dict) -> JSONResponse:
         steps = parse_pipeline_yaml(yaml_string)
         return JSONResponse(content={"valid": True, "steps": steps})
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"valid": False, "error": str(exc)})
+        return _error_response(400, str(exc), valid=False)

@@ -69,6 +69,18 @@ def test_download_missing_file_returns_404(monkeypatch, tmp_path):
     with TestClient(app) as client:
         response = client.get("/download/22222222-2222-4222-8222-222222222222")
     assert response.status_code == 404
+    assert response.json()["error"] == response.json()["detail"]
+
+
+def test_http_and_validation_errors_have_consistent_additive_shape():
+    with TestClient(app) as client:
+        missing = client.get("/download/not-a-uuid")
+        invalid = client.post("/upload", data={})
+    assert missing.status_code == 400
+    assert set(("error", "detail")).issubset(missing.json())
+    assert invalid.status_code == 422
+    assert invalid.json()["error"] == "Request validation failed"
+    assert isinstance(invalid.json()["detail"], list)
 
 
 def test_quality_score_includes_dimension_breakdown_without_removing_legacy_keys(monkeypatch, tmp_path):

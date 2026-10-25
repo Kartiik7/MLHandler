@@ -1,6 +1,7 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 
 from app.core.logger import get_logger
 from app.core.config import ALLOWED_ORIGINS, REDIS_URL
@@ -34,9 +35,30 @@ async def _on_shutdown() -> None:
 
 @app.exception_handler(Exception)
 async def _global_exception_handler(request: Request, exc: Exception):
-	# Log full traceback for unexpected exceptions
-	logger.exception("Unhandled exception during request %s %s: %s", request.method, request.url, exc)
-	return JSONResponse({"detail": "Internal server error"}, status_code=500)
+	logger.exception(
+		"Unhandled request exception",
+		extra={"task_id": request.path_params.get("task_id"), "method": request.method, "path": request.url.path},
+	)
+	return JSONResponse({"error": "Internal server error", "detail": "Internal server error"}, status_code=500)
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception_handler(request: Request, exc: HTTPException):
+	message = str(exc.detail)
+	return JSONResponse(
+		{"error": message, "detail": exc.detail},
+		status_code=exc.status_code,
+		headers=exc.headers,
+	)
+
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_exception_handler(request: Request, exc: RequestValidationError):
+	message = "Request validation failed"
+	return JSONResponse(
+		{"error": message, "detail": exc.errors()},
+		status_code=422,
+	)
 
 
 @app.get("/health", tags=["health"])

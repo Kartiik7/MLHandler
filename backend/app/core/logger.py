@@ -8,12 +8,33 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 from app.core.config import LOG_BACKUP_COUNT, LOG_MAX_BYTES, LOGS_DIR
 
 
 LOG_DIR = Path(LOGS_DIR)
 LOG_FILE = LOG_DIR / "app.log"
+
+
+class StructuredFormatter(logging.Formatter):
+	"""Emit one JSON object per log event for reliable task/request filtering."""
+
+	def format(self, record: logging.LogRecord) -> str:
+		payload = {
+			"timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+			"level": record.levelname,
+			"logger": record.name,
+			"message": record.getMessage(),
+		}
+		for field in ("task_id", "request_id", "method", "path", "event"):
+			value = getattr(record, field, None)
+			if value is not None:
+				payload[field] = value
+		if record.exc_info:
+			payload["exception"] = self.formatException(record.exc_info)
+		return json.dumps(payload, ensure_ascii=False, default=str)
 
 
 def _ensure_log_dir() -> None:
@@ -50,7 +71,7 @@ def _configure_logger(name: str = "mlhandler") -> logging.Logger:
 	ch = logging.StreamHandler()
 	ch.setLevel(logging.ERROR)
 
-	fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+	fmt = StructuredFormatter()
 	fh.setFormatter(fmt)
 	ch.setFormatter(fmt)
 

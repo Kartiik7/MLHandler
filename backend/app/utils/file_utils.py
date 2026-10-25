@@ -10,18 +10,18 @@ import shutil
 import time
 from pathlib import Path
 from typing import Optional
-from app.core.config import DOWNLOADS_TTL_SECONDS
+from app.core.config import DOWNLOADS_TTL_SECONDS, TEMP_DIR
 
 
 def ensure_uploads_dir(uploads_dir: Optional[str] = None) -> Path:
     """Ensure uploads directory exists and return its Path.
 
-    By default creates `backend/app/temp/uploads` relative to project root.
+    By default creates the configured temporary upload directory.
     """
     if uploads_dir:
         p = Path(uploads_dir)
     else:
-        p = Path(__file__).resolve().parents[1] / "temp" / "uploads"
+        p = Path(TEMP_DIR)
     p.mkdir(parents=True, exist_ok=True)
     return p
 

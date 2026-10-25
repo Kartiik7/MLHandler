@@ -72,3 +72,14 @@ def test_scheduled_cleanup_deletes_only_artifacts_past_ttl(monkeypatch, tmp_path
 
     schedule = celery_app.conf.beat_schedule["cleanup-old-downloads"]
     assert schedule["task"] == "app.tasks.cleanup_downloads_task"
+
+
+def test_rediss_uses_configured_certificate_validation_by_default():
+    import ssl
+
+    from app.core.config import REDIS_SSL_CERT_REQS
+
+    assert REDIS_SSL_CERT_REQS in {"required", "optional", "none"}
+    assert REDIS_SSL_CERT_REQS == "required"
+    if celery_app.conf.broker_url.startswith("rediss://"):
+        assert celery_app.conf.broker_use_ssl["ssl_cert_reqs"] == ssl.CERT_REQUIRED

@@ -9,6 +9,7 @@ from app.core.config import (
     CLEANUP_INTERVAL_SECONDS,
     CELERY_RESULT_EXPIRES_SECONDS,
     REDIS_URL,
+    REDIS_SSL_CERT_REQS,
     TASK_SOFT_TIME_LIMIT_SECONDS,
     TASK_TIME_LIMIT_SECONDS,
 )
@@ -39,7 +40,12 @@ celery_app.conf.update(
 
 # Only configure SSL if the connection scheme is 'rediss://' (Redis over SSL/TLS)
 if REDIS_URL.startswith("rediss://"):
+    cert_requirements = {
+        "required": ssl.CERT_REQUIRED,
+        "optional": ssl.CERT_OPTIONAL,
+        "none": ssl.CERT_NONE,
+    }[REDIS_SSL_CERT_REQS]
     celery_app.conf.update(
-        broker_use_ssl={"ssl_cert_reqs": ssl.CERT_NONE},
-        redis_backend_use_ssl={"ssl_cert_reqs": ssl.CERT_NONE},
+        broker_use_ssl={"ssl_cert_reqs": cert_requirements},
+        redis_backend_use_ssl={"ssl_cert_reqs": cert_requirements},
     )

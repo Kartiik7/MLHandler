@@ -16,6 +16,9 @@ load_dotenv(os.path.join(BACKEND_ROOT, ".env"))
 
 # Runtime settings
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+REDIS_SSL_CERT_REQS = os.getenv("REDIS_SSL_CERT_REQS", "required").lower()
+if REDIS_SSL_CERT_REQS not in {"required", "optional", "none"}:
+	raise ValueError("REDIS_SSL_CERT_REQS must be required, optional, or none")
 MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
 MAX_UPLOAD_SIZE = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 UPLOAD_CHUNK_SIZE_BYTES = int(os.getenv("UPLOAD_CHUNK_SIZE_BYTES", str(1024 * 1024)))
@@ -246,7 +249,12 @@ def get_cleaning_rules(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, 
 
 # Schema configuration
 # Schemas are stored in backend/schemas directory (not in app/)
-SCHEMAS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "schemas")
+SCHEMAS_DIR = os.getenv(
+	"SCHEMAS_DIR",
+	os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "schemas"),
+)
+if not os.path.isabs(SCHEMAS_DIR):
+	SCHEMAS_DIR = os.path.join(BACKEND_ROOT, SCHEMAS_DIR)
 DEFAULT_SCHEMA_NAME = "default_schema.json"
 
 

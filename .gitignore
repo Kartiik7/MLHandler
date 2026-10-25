@@ -43,6 +43,7 @@ backend/downloads/*.json
 backend/app/temp/
 backend/app/logs/
 backend/logs/
+logs/
 
 # Node / React
 node_modules/

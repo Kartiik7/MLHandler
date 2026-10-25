@@ -341,6 +341,14 @@ def process_csv_task(
                     df[col] = (df[col] - df[col].mean()) / std if std else 0.0
             tracker.log("scaled", f"Scaling strategy: {scaling}", len(df) * len(numeric_cols), details={"strategy": scaling, "columns": list(numeric_cols)})
 
+        from app.services.categorical_encoder import encode_categoricals
+        df, encoding_records = encode_categoricals(df, config.get("encoding", "none"))
+        for record in encoding_records:
+            tracker.log(
+                "encoded", f"Categorical encoding: {record['strategy']}",
+                len(df), column=record["column"], details=record,
+            )
+
         from app.services.validator import validate_dataframe, validate_schema
 
         df, rename_map = validate_dataframe(df)

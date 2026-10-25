@@ -140,6 +140,21 @@ class PipelineConfig(BaseModel):
 			raise ValueError("must be one of none, min-max, standard")
 		return value
 
+	@validator("encoding")
+	def validate_encoding(cls, value):
+		allowed = {"none", "one-hot", "ordinal", "frequency"}
+		if isinstance(value, str):
+			if value.lower() not in allowed:
+				raise ValueError("must be none, one-hot, ordinal, frequency, or a column-to-strategy object")
+			return value.lower()
+		if not isinstance(value, dict):
+			raise ValueError("must be a strategy string or an object mapping columns to strategies")
+		for column, spec in value.items():
+			strategy = spec.get("strategy") if isinstance(spec, dict) else spec
+			if not isinstance(strategy, str) or strategy.lower() not in allowed - {"none"}:
+				raise ValueError(f"column '{column}': strategy must be one-hot, ordinal, or frequency")
+		return value
+
 	@validator("outlier_threshold")
 	def validate_threshold(cls, value):
 		if value <= 0:

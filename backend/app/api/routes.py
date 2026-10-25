@@ -765,6 +765,7 @@ async def get_quality_score(task_id: str) -> JSONResponse:
         0.20 * type_score +
         0.15 * empty_score
     ))
+    consistency_score = max(0, 100 - mixed_count * 15 - schema_type_issue_count * 10)
 
     response_data = {
         "quality_score": quality_score,
@@ -773,6 +774,12 @@ async def get_quality_score(task_id: str) -> JSONResponse:
         "outlier_score": outlier_score,
         "type_score": type_score,
         "empty_score": empty_score,
+        "dimensions": {
+            "completeness": {"score": missing_score, "missing_ratio": round(missing_ratio, 6)},
+            "uniqueness": {"score": duplicate_score, "duplicate_ratio": round(duplicate_ratio, 6)},
+            "validity": {"score": type_score, "schema_type_issues": int(schema_type_issue_count)},
+            "consistency": {"score": consistency_score, "mixed_type_columns": mixed_cols},
+        },
         "details": {
             "missing": {
                 "total_cells": int(total_cells),
@@ -895,6 +902,13 @@ async def compare_datasets(task_id_a: str, task_id_b: str) -> JSONResponse:
         dt_b = str(df_b[col].dtype)
         if dt_a != dt_b:
             type_changes[str(col)] = {"a": dt_a, "b": dt_b}
+
+    schema_drift = {
+        "added_columns": added_cols,
+        "removed_columns": removed_cols,
+        "type_changes": type_changes,
+        "changed": bool(added_cols or removed_cols or type_changes),
+    }
 
     missing_diff = {}
     missing_before_a = report_a.get("_raw_clean_stats", {}).get("missing_before", {}) or {}
@@ -1113,6 +1127,7 @@ async def compare_datasets(task_id_a: str, task_id_b: str) -> JSONResponse:
         "columns_added": added_cols,
         "columns_removed": removed_cols,
         "type_changes": type_changes,
+        "schema_drift": schema_drift,
         "missing_diff": missing_diff,
         "quality_diff": quality_diff,
         "distribution_diff": distribution_diff,

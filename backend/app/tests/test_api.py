@@ -70,6 +70,36 @@ def test_download_missing_file_returns_404(monkeypatch, tmp_path):
     assert response.status_code == 404
 
 
+def test_quality_score_includes_dimension_breakdown_without_removing_legacy_keys(monkeypatch, tmp_path):
+    storage = LocalStorage(str(tmp_path))
+    monkeypatch.setattr(routes, "storage", storage)
+    monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
+    storage.put_bytes("quality.csv", b"value\n1\n2\n")
+    storage.put_bytes("quality_report.json", json.dumps({
+        "rows_before": 2, "rows_after": 2, "columns_before": 1, "duplicates_removed": 0,
+        "columns_dropped": [], "_raw_clean_stats": {"missing_before": {"value": 0}},
+        "profile": {"columns": {"value": {"is_numeric": True, "outlier_count": 0}}},
+    }).encode())
+    with TestClient(app) as client:
+        result = client.get("/quality-score/quality").json()
+    assert "quality_score" in result and "missing_score" in result
+    assert set(result["dimensions"]) == {"completeness", "uniqueness", "validity", "consistency"}
+    assert result["dimensions"]["completeness"]["score"] == 100
+
+
+def test_compare_includes_schema_drift(monkeypatch, tmp_path):
+    storage = LocalStorage(str(tmp_path))
+    monkeypatch.setattr(routes, "storage", storage)
+    monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
+    for task_id, csv_data in (("a", b"x\ny\n1\na\n"), ("b", b"x,z\n1,2\na,3\n")):
+        storage.put_bytes(f"{task_id}.csv", csv_data)
+        storage.put_bytes(f"{task_id}_report.json", json.dumps({"load_metadata": {}, "profile": {"columns": {}}}).encode())
+    with TestClient(app) as client:
+        result = client.get("/compare/a/b").json()
+    assert result["schema_drift"]["added_columns"] == ["z"]
+    assert result["schema_drift"]["changed"] is True
+
+
 def test_websocket_progress_flow(monkeypatch):
     updates = iter(
         [

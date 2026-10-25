@@ -13,13 +13,8 @@ pythonpath = ["backend"]
 [tool.coverage.run]
 source = ["app.services"]
 omit = [
-  "*/field_mapper.py",
-  "*/lineage.py",
-  "*/pipeline.py",
-  "*/pipeline_config.py",
-  "*/reporter.py",
-  "*/semantic_inferencer.py",
-  "*/storage.py",
+	"*/__init__.py",
+	"*/tests/*",
 ]
 
 [tool.coverage.report]

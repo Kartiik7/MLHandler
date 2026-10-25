@@ -262,6 +262,12 @@ def process_csv_task(
                 "unmapped": mapping_report["unmapped"],
             }
             df = mapper.map_fields(df)
+            tracker.log(
+                action="fields_mapped",
+                reason="Configured schema field mapping",
+                count=len(mapping_report["mappings"]),
+                details=mapping_report["mappings"],
+            )
         finish_stage("mapping_fields")
 
         _update(40, "Inferring and fixing column types")

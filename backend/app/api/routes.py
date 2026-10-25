@@ -13,7 +13,7 @@ import pandas as pd
 from celery.result import AsyncResult
 from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from kombu.exceptions import OperationalError
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.responses import JSONResponse
 
 from app.celery_app import celery_app
@@ -278,6 +278,26 @@ async def get_lineage(task_id: str) -> JSONResponse:
 
     with open(lineage_path, "r", encoding="utf-8") as fh:
         return JSONResponse(content=_sanitize_json(json.load(fh)))
+
+
+@router.get("/reproduce/{task_id}")
+async def download_reproduction_script(task_id: str) -> Response:
+    """Download a pandas script generated from this task's lineage records."""
+    lineage_path = storage_path(f"{task_id}_lineage.json")
+    report_path = storage_path(f"{task_id}_report.json")
+    if not os.path.exists(lineage_path) or not os.path.exists(report_path):
+        return JSONResponse(status_code=404, content={"error": "Lineage or report not found"})
+    with open(lineage_path, "r", encoding="utf-8") as fh:
+        lineage = json.load(fh)
+    with open(report_path, "r", encoding="utf-8") as fh:
+        report = json.load(fh)
+    from app.services.reproduction import build_reproduction_script
+    script = build_reproduction_script(lineage, report)
+    return Response(
+        content=script,
+        media_type="text/x-python",
+        headers={"Content-Disposition": f'attachment; filename="{task_id}_reproduce.py"'},
+    )
 
 
 @router.get("/column-stats/{task_id}")

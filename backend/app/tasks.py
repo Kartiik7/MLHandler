@@ -359,10 +359,10 @@ def process_csv_task(
 
         _update(80, "Generating profiling report")
 
-        from app.services.semantic_inferencer import infer_semantic_types
+        from app.services.semantic_inferencer import infer_semantic_types_with_confidence
         from app.services.profiler import profile_dataframe
 
-        semantic_types = infer_semantic_types(df)
+        semantic_types, semantic_confidence = infer_semantic_types_with_confidence(df)
         profile = profile_dataframe(df, semantic_types=semantic_types)
         finish_stage("profiling")
 
@@ -386,6 +386,7 @@ def process_csv_task(
         report["field_mapping"] = field_mapping_stats
         report["load_metadata"] = load_meta
         report["semantic_types"] = semantic_types
+        report["semantic_confidence"] = semantic_confidence
 
         try:
             from app.core import config as core_config

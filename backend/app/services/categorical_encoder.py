@@ -1,5 +1,5 @@
 """Deterministic categorical encoding with serializable fitted mappings."""
-from typing import Any, Dict, Tuple
+from typing import Any, Tuple
 
 import pandas as pd
 
@@ -33,6 +33,7 @@ def encode_categoricals(df: pd.DataFrame, config: Any = "none") -> Tuple[pd.Data
             raise ValueError(f"Cannot encode non-categorical column '{col}'")
         values = result[col]
         categories = sorted(values.dropna().unique().tolist(), key=lambda value: str(value))
+        record: dict[str, Any]
         if strategy == "one-hot":
             dummies = pd.get_dummies(values, prefix=str(col), prefix_sep="__", dtype="int64", dummy_na=False)
             output_columns = [str(name) for name in dummies.columns]

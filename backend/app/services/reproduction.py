@@ -8,14 +8,14 @@ def build_reproduction_script(lineage: Dict[str, Any], report: Dict[str, Any]) -
     events = lineage.get("events", [])
     config = report.get("config_used", {}) or {}
     source_encoding = (report.get("load_metadata", {}) or {}).get("encoding") or "utf-8"
-    source_columns = next((event.get("details", {}).get("columns", []) for event in events
+    source_columns: list[Any] = next((event.get("details", {}).get("columns", []) for event in events
                            if event.get("action") == "file_loaded"), [])
-    type_info = next((event.get("details", {}) for event in events if event.get("action") == "types_converted"), {})
-    clean_info = next((event.get("details", {}) for event in events if event.get("action") == "nulls_imputed"), {})
+    type_info: Dict[str, Any] = next((event.get("details", {}) for event in events if event.get("action") == "types_converted"), {})
+    clean_info: Dict[str, Any] = next((event.get("details", {}) for event in events if event.get("action") == "nulls_imputed"), {})
     conversions = type_info.get("conversions", {}) or {}
     dropped = clean_info.get("dropped_columns", []) or []
-    rename_pairs = []
-    field_mappings = []
+    rename_pairs: list[tuple[str, str]] = []
+    field_mappings: list[tuple[str, str]] = []
     for event in events:
         if event.get("action") == "columns_renamed":
             rename_pairs.extend((item["from"], item["to"]) for item in event.get("details", [])

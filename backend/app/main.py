@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -67,10 +69,10 @@ async def health() -> dict:
 	import redis
 
 	redis_ok = False
-	workers = {}
+	workers: dict[str, Any] = {}
 	try:
 		client = redis.Redis.from_url(REDIS_URL, socket_timeout=REDIS_HEALTH_TIMEOUT_SECONDS)
-		redis_ok = bool(client.ping())
+		redis_ok = bool(client.ping()) if client is not None else False
 	except (redis.RedisError, OSError):
 		redis_ok = False
 	try:

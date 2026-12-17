@@ -58,9 +58,9 @@ def generate_report(clean_stats: Dict[str, Any], type_stats: Optional[Dict[str, 
 
     # Include before/after column counts if present
     if "before_columns" in clean_stats:
-        report["columns_before"] = int(clean_stats.get("before_columns"))
+        report["columns_before"] = int(clean_stats.get("before_columns") or 0)
     if "after_columns" in clean_stats:
-        report["columns_after"] = int(clean_stats.get("after_columns"))
+        report["columns_after"] = int(clean_stats.get("after_columns") or 0)
 
     # Optionally include the full clean_stats and type_stats under debug key (kept minimal)
     report["_raw_clean_stats"] = {k: clean_stats.get(k) for k in ("missing_before", "missing_after") if k in clean_stats}

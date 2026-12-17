@@ -5,10 +5,10 @@ from app.services.semantic_inferencer import infer_semantic_types, infer_semanti
 
 def test_inference_detects_datetime_currency_percentage_boolean_and_high_cardinality():
     frame = pd.DataFrame({
-        "when": ["2024-01-02", "Jan 03, 2024", "03/04/2024"],
-        "amount": ["$1,200.50", "EUR 25.00", "₹300"],
-        "share": ["12.5%", "0%", "100%"],
-        "active": ["yes", "no", "yes"],
+        "when": (["2024-01-02", "Jan 03, 2024", "03/04/2024"] * 34)[:100],
+        "amount": (["$1,200.50", "EUR 25.00", "₹300"] * 34)[:100],
+        "share": (["12.5%", "0%", "100%"] * 34)[:100],
+        "active": (["yes", "no", "yes"] * 34)[:100],
         "customer": [f"customer-{i}" for i in range(100)],
     })
     kinds, confidence = infer_semantic_types_with_confidence(frame)

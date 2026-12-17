@@ -257,6 +257,14 @@ export default function DatasetComparison({ defaultTaskId }) {
           {/* Schema Structural Changes */}
           <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm space-y-6">
             <h4 className="text-sm font-bold text-gray-900 uppercase tracking-wider">Schema Structural Deltas</h4>
+
+            {compareData.schema_drift && (
+              <div className={`rounded-lg border px-4 py-3 text-sm ${compareData.schema_drift.changed ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-teal-200 bg-teal-50 text-teal-800'}`}>
+                {compareData.schema_drift.changed
+                  ? `Schema drift detected: ${compareData.schema_drift.added_columns.length} added, ${compareData.schema_drift.removed_columns.length} removed, ${Object.keys(compareData.schema_drift.type_changes).length} type changes.`
+                  : 'No schema drift detected.'}
+              </div>
+            )}
             
             {/* Added Columns */}
             <div>

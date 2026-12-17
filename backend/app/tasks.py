@@ -447,8 +447,15 @@ def process_csv_task(
             (parquet_path, f"{task_id}.parquet"),
             (excel_path, f"{task_id}.xlsx"),
         ):
-            with open(local_path, "rb") as fh:
-                storage.put_bytes(key, fh.read())
+            if not os.path.exists(local_path):
+                logger.warning(
+                    "Task output was skipped because export failed: %s",
+                    key,
+                    extra={"task_id": task_id},
+                )
+                continue
+            with open(local_path, "rb") as artifact_file:
+                storage.put_bytes(key, artifact_file.read())
         logger.info("Task %s: saved outputs in %s", self.request.id, DOWNLOADS_DIR)
 
         return {
@@ -463,21 +470,15 @@ def process_csv_task(
         }
     except SoftTimeLimitExceeded:
         task_id = self.request.id
-        self.update_state(
-            state="FAILURE",
-            meta={"status": "error", "stage": "Failed", "error": "Task exceeded its time limit", "task_id": task_id},
-        )
-        logger.exception("Task %s exceeded its soft time limit", task_id)
+        logger.exception("Task exceeded its soft time limit", extra={"task_id": task_id})
         raise
     except Exception as exc:
         task_id = self.request.id
         if isinstance(exc, (OSError, TimeoutError, ConnectionError)) and self.request.retries < TASK_MAX_RETRIES:
             raise
-        self.update_state(
-            state="FAILURE",
-            meta={"status": "error", "stage": "Failed", "error": str(exc), "task_id": task_id},
+        logger.exception(
+            "Task failed while processing %s", filename, extra={"task_id": task_id}
         )
-        logger.exception("Task %s failed while processing %s", task_id, filename)
         raise
     finally:
         try:

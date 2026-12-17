@@ -1,131 +1,137 @@
 # MLHandler
 
-MLHandler is an asynchronous CSV preprocessing and exploratory-analysis service.
-It turns an uploaded dataset into cleaned CSV, Parquet, Excel, profiling,
-quality, and lineage artifacts while the browser receives live task progress.
+MLHandler is an asynchronous data preparation API and browser application. It accepts CSV files, runs a configurable pandas pipeline in Celery workers, and returns cleaned data, quality reports, profiling results, and a replayable transformation script.
 
-## Problem statement
+## Problem
 
-Data preparation is often a slow, repetitive, and opaque step between raw
-exports and useful analysis. MLHandler provides a reproducible pipeline for
-type fixing, missing-value handling, validation, outlier detection, profiling,
-and report generation without blocking an HTTP request.
+Data cleaning is often repeated manually, detached from the original file, and difficult to audit. MLHandler makes those transformations configurable, reports what changed, and keeps request handling responsive while datasets are processed in the background.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Browser[React frontend] -->|POST /upload| API[FastAPI API]
-    Browser <-->|WebSocket /ws/task_id| API
-    Browser -->|GET /status/task_id| API
-    API -->|enqueue| Redis[(Redis broker/result backend)]
-    Redis --> Worker[Celery workers]
-    Worker --> Services[8-stage pandas service pipeline]
-    Worker --> Storage[(LocalStorage or S3/MinIO)]
-    API --> Storage
-    Flower[Flower] --> Redis
+    U[React and TypeScript UI] -->|CSV and config| A[FastAPI API]
+    U <-->|progress and failures| A
+    A -->|enqueue task| R[(Redis)]
+    R --> C[Celery workers]
+    C --> P[Data pipeline]
+    P --> S[(Local or S3-compatible storage)]
+    A --> S
+    U -->|status, reports, downloads, replay| A
 ```
+
+The pipeline runs eight stages: loading, field mapping, semantic inference, type fixing, cleaning, validation, outlier handling, and profiling. The reporter builds the output report, while lineage records the transformations used for inspection and script generation. Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Request flow
 
-1. The browser validates the CSV name and size and posts multipart data to
-   `POST /upload`.
-2. FastAPI stores the upload through the configured storage adapter and returns
-   `{ "task_id": "...", "status": "queued" }`.
-3. Celery workers materialize only the current task's input locally, execute the
-   eight pipeline stages, and write artifacts through the storage adapter.
-4. The WebSocket emits queued, processing, success, and failure events.
-   The frontend polls `GET /status/{task_id}` if the socket drops.
-5. Reports and artifacts are available through the download and analysis APIs.
+1. The browser sends a multipart CSV upload and JSON or YAML configuration to `POST /upload`.
+2. FastAPI checks the file, stores it, and queues a Celery task through Redis. It returns a task ID without waiting for processing.
+3. A worker loads the CSV, runs each configured pipeline stage, records lineage, and stores the cleaned CSV and report artifacts.
+4. The UI receives progress and terminal status over `WS /ws/{task_id}`. It can use `GET /status/{task_id}` to recover if the socket disconnects.
+5. The UI can download results, inspect data quality and lineage, compare datasets, or download a Python reproduction script.
 
-## Quick start
+## Setup
 
-```bash
-copy backend\.env.example backend\.env  # Windows
+### Docker Compose
+
+```powershell
+Copy-Item backend/.env.example backend/.env
 docker compose up --build
 ```
 
-Services:
+The frontend is at `http://localhost:3000`; the API and Swagger UI are at `http://localhost:8000` and `/docs`. Flower is at `http://localhost:5555`. MinIO is included for optional S3-compatible storage.
 
-| Service | URL |
-|---|---|
-| Frontend | http://localhost:3000 |
-| API and Swagger | http://localhost:8000/docs |
-| Flower | http://localhost:5555 |
-| MinIO console | http://localhost:9001 |
+API-key enforcement is disabled by default for local development. Set `REQUIRE_API_KEY=true` and `API_KEY` in `backend/.env` to protect API routes. Set `ALLOWED_ORIGINS` to a comma-separated origin allowlist for your deployment.
 
-Local Compose defaults to `STORAGE_BACKEND=local`. To use MinIO, set
-`STORAGE_BACKEND=s3` in the environment before starting the stack. See
-[`backend/.env.example`](backend/.env.example) for all settings.
+### Local development
+
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+cd ..
+docker compose up redis
+```
+
+Run the API and a worker in separate terminals from `backend/`:
+
+```powershell
+python -m uvicorn app.main:app --reload
+celery -A app.celery_app worker --loglevel=info
+```
+
+In another terminal, install frontend dependencies and run the Vite server:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
 
 ## API
 
+All `task_id` path parameters must be UUIDs. JSON errors contain `error` and `detail`; successful response shapes are documented in [docs/api.md](docs/api.md).
+
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/upload` | Validate, store, and enqueue a CSV |
-| GET | `/status/{task_id}` | Poll task state and resume after socket loss |
-| WS | `/ws/{task_id}` | Stream task progress |
-| GET | `/download/{task_id}` | Download CSV, Parquet, or Excel |
+| POST | `/upload` | Validate a CSV and queue processing |
+| GET | `/status/{task_id}` | Poll queued, processing, completed, or failed state |
+| WS | `/ws/{task_id}` | Stream task progress and terminal status |
+| GET | `/download/{task_id}?format=csv\|parquet\|excel` | Download a processed dataset |
+| GET | `/reproduce/{task_id}` | Download a Python script replaying lineage-recorded transforms |
 | GET | `/lineage/{task_id}` | Read transformation lineage |
-| GET | `/column-stats/{task_id}` | Column statistics and semantic types |
-| GET | `/datasets` | Completed task history |
-| GET | `/histogram/{task_id}/{column}` | Numeric histogram |
-| GET | `/correlation/{task_id}` | Pearson correlation matrix |
-| GET | `/quality-score/{task_id}` | Composite quality score |
+| GET | `/column-stats/{task_id}` | Inspect column types and statistics |
+| GET | `/quality-score/{task_id}` | Read quality score and dimension breakdown |
+| GET | `/compare/{task_id_a}/{task_id_b}` | Compare datasets and report schema drift |
+| GET | `/datasets` | List completed datasets |
+| GET | `/histogram/{task_id}/{column}` | Read a numeric column histogram |
+| GET | `/correlation/{task_id}` | Read the numeric correlation matrix |
 | POST | `/api/outliers` | Detect IQR outliers |
 | POST | `/api/remove-outliers` | Create an outlier-filtered CSV |
-| GET | `/health` | Redis and worker readiness |
+| GET | `/health` | Check Redis and Celery worker readiness |
 
-## Development
+## Tests and checks
 
-```bash
-cd backend
-python -m venv venv
-.\venv\Scripts\activate
-pip install -r requirements-dev.txt
-cd ..
-pytest
-ruff check backend/app backend/app/tests
-mypy backend/app --ignore-missing-imports --allow-untyped-defs --allow-untyped-globals
+From the repository root:
+
+```powershell
+python -m pip install -r backend/requirements-dev.txt
+ruff check backend/app backend/app/tests scripts
+mypy backend/app scripts/benchmark.py --ignore-missing-imports --allow-untyped-defs --allow-untyped-globals
+python -m pytest backend --cov=app.services --cov-report=term-missing --cov-fail-under=70
 cd frontend
-npm install
+npm ci
 npm run build
 ```
 
+GitHub Actions runs lint, type checking, backend tests with service coverage, the frontend build, and backend/worker/frontend Docker builds on pushes and pull requests.
+
 ## Benchmarks
 
-Start the stack, then run:
+Run the benchmark harness from the repository root:
 
-```bash
-python benchmarks/benchmark_pipeline.py --api-url http://localhost:8000 \
-  --manage-compose --output benchmarks/results.md
+```powershell
+python scripts/benchmark.py --output docs/BENCHMARKS.md
 ```
 
-The script generates 10K, 100K, 1M, and 5M-row CSVs, tests 1/2/4 workers,
-measures upload-to-completion time, samples worker memory through `docker stats`,
-and writes a Markdown table. Do not quote benchmark numbers until the script
-has completed on the target hardware; no estimates are included in this repo.
+It generates 10K, 100K, 1M, and 5M-row CSVs and measures upload-to-task-completion time and aggregate Celery worker RSS. The recorded results are single sequential runs with one, two, and four Windows `solo` worker processes; worker count does not parallelize an individual task. The script starts an isolated local Redis/API/worker stack. CSV generation time is excluded. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for the measurements, machine specs, and Excel row-limit note.
 
 ## Known limitations
 
-- The service pipeline concatenates chunked CSV reads into a DataFrame, so the
-  configured large-file threshold is a safety boundary, not full streaming
-  processing.
-- Local rate limiting is process-local; distributed deployments should use a
-  Redis-backed limiter.
-- LocalStorage is not shared across hosts. Use S3/MinIO for horizontally
-  scaled workers.
-- Redis Compose uses AOF for local durability. Production should use Sentinel
-  or a managed Redis service with TLS, authentication, failover, and backups.
-- Excel output remains subject to spreadsheet row and cell-size limits.
+- Processing uses pandas DataFrames; chunked CSV loading currently concatenates chunks in memory rather than streaming every pipeline stage.
+- The API rate limiter is process-local, so multiple API instances do not share one quota.
+- Local storage is not shared between hosts; use S3-compatible storage when API and workers run on separate machines.
+- Excel has a per-sheet row limit. For larger datasets, the pipeline skips the Excel artifact while keeping CSV and Parquet outputs.
+- Local Redis persistence is intended for development, not high availability.
 
 ## Future work
 
-- Replace the in-memory dataframe stages with partitioned processing.
-- Add authentication and tenant-scoped artifact authorization.
-- Add Prometheus metrics, tracing, and durable task metadata.
-- Add a managed object-storage lifecycle policy and resumable uploads.
-- Add benchmark trend tracking to CI on representative hardware.
+- Add streaming or partitioned processing for larger-than-memory datasets.
+- Replace process-local rate limiting with a shared Redis limiter.
+- Add tenant-scoped authorization for tasks and generated artifacts.
+- Add distributed tracing and production metrics.
+- Automate benchmark trend tracking on a stable runner.
 
 ## License
 

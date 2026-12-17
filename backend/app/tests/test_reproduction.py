@@ -13,5 +13,5 @@ def test_reproduction_script_embeds_lineage_and_compiles():
     script = build_reproduction_script(lineage, report)
     compile(script, "reproduce.py", "exec")
     assert "TYPE_CONVERSIONS" in script
-    assert "pd.read_csv(args.input_csv)" in script
+    assert "pd.read_csv(args.input_csv, **read_options)" in script
     assert "outlier_event" in script

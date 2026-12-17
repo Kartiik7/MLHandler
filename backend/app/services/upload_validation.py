@@ -1,7 +1,6 @@
 """Validation for untrusted uploaded CSV content and display filenames."""
 import csv
 import io
-import re
 from pathlib import PurePosixPath
 
 

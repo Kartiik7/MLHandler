@@ -95,6 +95,7 @@ export default function DataQualityDashboard({ taskId }) {
   if (!data) return null;
 
   const { quality_score, missing_score, duplicate_score, outlier_score, type_score, empty_score, details } = data;
+  const dimensions = data.dimensions;
   const grade = getGrade(quality_score);
   const strokeColorClass = getScoreColor(quality_score).split(' ').find(c => c.startsWith('stroke-')) || 'stroke-teal-500';
   const textColorClass = getScoreColor(quality_score).split(' ').find(c => c.startsWith('text-')) || 'text-teal-600';
@@ -246,6 +247,25 @@ export default function DataQualityDashboard({ taskId }) {
           </p>
         </div>
       </div>
+
+      {dimensions && (
+        <section className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider mb-4">Quality Dimensions</h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {Object.entries(dimensions).map(([name, dimension]) => (
+              <div key={name} className="rounded-xl bg-gray-50 border border-gray-100 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-gray-500 capitalize">{name}</span>
+                  <span className={`text-lg font-bold ${getScoreColor(dimension.score).split(' ')[0]}`}>{dimension.score}</span>
+                </div>
+                <div className="h-1.5 w-full bg-gray-200 rounded-full overflow-hidden mt-2">
+                  <div className={`h-full rounded-full ${getScoreBgColor(dimension.score)}`} style={{ width: `${dimension.score}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Deep Dive Details Section */}
       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">

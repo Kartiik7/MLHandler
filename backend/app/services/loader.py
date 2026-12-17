@@ -103,7 +103,7 @@ def load_csv(path: str, encodings: Optional[List[str]] = None) -> Tuple[pd.DataF
 		if cols == 0:
 			raise ValueError(f"CSV contains no columns: {path}")
 		if rows == 0:
-			raise ValueError(f"CSV contains no rows: {path}")
+			raise ValueError(f"CSV contains header but no data rows: {path}")
 
 		# Normalize empty strings to NA and check for all-missing
 		df = df.replace(r'^\s*$', pd.NA, regex=True)

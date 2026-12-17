@@ -56,7 +56,7 @@ def _configure_logger(name: str = "mlhandler") -> logging.Logger:
 
 	# File handler with rotation
 	try:
-		fh = logging.handlers.RotatingFileHandler(
+		fh: logging.Handler = logging.handlers.RotatingFileHandler(
 			str(LOG_FILE),
 			maxBytes=LOG_MAX_BYTES,
 			backupCount=LOG_BACKUP_COUNT,

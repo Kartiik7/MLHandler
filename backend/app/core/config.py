@@ -9,7 +9,7 @@ from typing import Optional, Dict, Any
 import os
 import json
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, ValidationError, validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, validator
 
 BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 load_dotenv(os.path.join(BACKEND_ROOT, ".env"))
@@ -102,6 +102,7 @@ DEFAULT_CLEANING_RULES: Dict[str, Any] = {
 
 class PipelineConfig(BaseModel):
 	"""Validated user-facing transformation options."""
+	model_config = ConfigDict(extra="forbid", populate_by_name=True)
 	fill_missing_numeric: str = "median"
 	fill_missing_categorical: str = "mode"
 	drop_duplicates: bool = True
@@ -113,16 +114,13 @@ class PipelineConfig(BaseModel):
 	outlier_threshold: float = 1.5
 	scaling: str = "none"
 	encoding: Any = "none"
-	schema: Optional[Dict[str, Any]] = None
+	schema_config: Optional[Dict[str, Any]] = Field(default=None, alias="schema")
 	missing_strategy: Optional[str] = None
 	remove_outliers: bool = False
 	outlier_method: str = "iqr"
 	fix_types: Optional[bool] = None
 	empty_col_threshold: Optional[float] = None
 
-	class Config:
-		extra = "forbid"
-	
 	@validator("imputation")
 	def validate_imputation(cls, value):
 		if not isinstance(value, dict):
@@ -184,7 +182,7 @@ def get_validated_config(user_config: Optional[Dict[str, Any]] = None) -> Dict[s
 
 	try:
 		model = PipelineConfig(**cfg)
-		cfg = model.dict()
+		cfg = model.dict(by_alias=True)
 	except ValidationError as exc:
 		errors = "; ".join(f"{'.'.join(str(p) for p in item['loc'])}: {item['msg']}" for item in exc.errors())
 		raise ValueError(f"Invalid config: {errors}") from exc

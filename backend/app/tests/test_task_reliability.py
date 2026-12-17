@@ -35,6 +35,8 @@ def test_non_transient_task_failure_is_marked_failure(monkeypatch, tmp_path):
         task_id=str(uuid.uuid4()),
     )
     assert result.state == "FAILURE"
+    assert isinstance(result.info, ValueError)
+    assert str(result.info) == "invalid input"
 
 
 def test_websocket_sends_terminal_error_if_result_backend_poll_fails(monkeypatch):

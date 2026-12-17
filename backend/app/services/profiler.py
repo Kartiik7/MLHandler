@@ -69,9 +69,9 @@ def profile_dataframe(
 				q1 = float(numeric_ser.quantile(0.25)) if not numeric_ser.empty else None
 				median = float(numeric_ser.quantile(0.50)) if not numeric_ser.empty else None
 				q3 = float(numeric_ser.quantile(0.75)) if not numeric_ser.empty else None
-				iqr = (q3 - q1) if q1 is not None and q3 is not None else None
-				whisker_low = (q1 - 1.5 * iqr) if iqr is not None else None
-				whisker_high = (q3 + 1.5 * iqr) if iqr is not None else None
+				iqr = q3 - q1 if q1 is not None and q3 is not None else None
+				whisker_low = q1 - 1.5 * iqr if q1 is not None and iqr is not None else None
+				whisker_high = q3 + 1.5 * iqr if q3 is not None and iqr is not None else None
 				outlier_count = 0
 				if whisker_low is not None and whisker_high is not None:
 					outlier_count = int(((numeric_ser < whisker_low) | (numeric_ser > whisker_high)).sum())
@@ -139,9 +139,9 @@ def profile_dataframe(
 			columns_list = [str(c) for c in corr_matrix.columns]
 
 			# Serialise matrix: NaN/inf -> None
-			matrix = []
+			matrix: list[list[float | None]] = []
 			for _, row in corr_matrix.iterrows():
-				serialised_row = []
+				serialised_row: list[float | None] = []
 				for val in row:
 					if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
 						serialised_row.append(None)

@@ -133,6 +133,35 @@ def test_websocket_progress_flow(monkeypatch):
             assert websocket.receive_json()["status"] == "done"
 
 
+def test_reproduce_returns_clear_404_when_artifacts_are_missing(monkeypatch, tmp_path):
+    storage = LocalStorage(str(tmp_path))
+    monkeypatch.setattr(routes, "storage", storage)
+    monkeypatch.setattr(routes, "storage_path", lambda key: str(storage._path(key)))
+    task_id = "88888888-8888-4888-8888-888888888888"
+
+    with TestClient(app) as client:
+        response = client.get(f"/reproduce/{task_id}")
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "Lineage or report not found"
+
+
+def test_websocket_sends_terminal_failure_for_failed_task(monkeypatch):
+    monkeypatch.setattr(
+        routes,
+        "_get_task_info",
+        lambda task_id: {"state": "FAILURE", "info": {"error": "invalid input"}, "result": None},
+    )
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/99999999-9999-4999-8999-999999999999") as websocket:
+            message = websocket.receive_json()
+
+    assert message["status"] == "error"
+    assert message["stage"] == "Failed"
+    assert message["error"] == "invalid input"
+
+
 def test_file_routes_reject_non_uuid_task_ids(monkeypatch, tmp_path):
     storage = LocalStorage(str(tmp_path))
     monkeypatch.setattr(routes, "storage", storage)

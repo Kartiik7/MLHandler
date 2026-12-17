@@ -172,8 +172,6 @@ def clean_dataframe(df: pd.DataFrame, overrides: Optional[Dict[str, Any]] = None
 			stats["imputed"][str(col)] = missing_before
 
 	# Legacy categorical strategy is applied above, preserving old config behavior.
-	cat_strategy = str(rules.get("fill_missing_categorical", "mode")).lower()
-	cat_cols = []
 	# Record missing after per column
 	for col in working.columns:
 		stats["missing_after"][str(col)] = int(working[col].isna().sum())

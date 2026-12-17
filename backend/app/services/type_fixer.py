@@ -100,7 +100,7 @@ def apply_schema_based_type_fixes(df: pd.DataFrame, schema_fields: Dict[str, Any
 		Tuple of (transformed DataFrame, stats dict)
 	"""
 	working = df # No internal copy here, rely on caller or only copy if needed at top level
-	stats = {"schema_based_conversions": {}}
+	stats: Dict[str, Any] = {"schema_based_conversions": {}}
 	
 	for canonical_col, field_def in schema_fields.items():
 		if canonical_col not in working.columns:
@@ -175,7 +175,7 @@ def convert_units(df: pd.DataFrame, schema_fields: Dict[str, Any]) -> Tuple[pd.D
 		Tuple of (converted DataFrame, stats dict)
 	"""
 	working = df # Internal helper, modification is on existing working copy from caller
-	stats = {"unit_conversions": {}}
+	stats: Dict[str, Any] = {"unit_conversions": {}}
 	
 	# Default unit conversion maps
 	UNIT_MAPS = {
@@ -252,7 +252,7 @@ def fix_columns_by_rules(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]
 		Tuple of (cleaned DataFrame, stats dict with conversion counts)
 	"""
 	working = df # Internal helper
-	stats = {"rule_based_conversions": {}}
+	stats: Dict[str, Any] = {"rule_based_conversions": {}}
 	
 	for col_name, rule in COLUMN_RULES.items():
 		if col_name in working.columns:
@@ -280,23 +280,22 @@ def fix_types(df: pd.DataFrame, config: Optional[Dict[str, Any]] = None) -> Tupl
 	working = df.copy()
 
 	# Determine whether to perform type conversions
+	stats: Dict[str, Any] = {"conversions": {}, "before_dtypes": {}, "after_dtypes": {}}
 	convert_types = True
 	if isinstance(config, dict) and "convert_types" in config:
 		convert_types = bool(config.get("convert_types"))
 
 	if not convert_types:
 		# Return early with empty conversions stats
-		stats: Dict[str, Any] = {"conversions": {}, "before_dtypes": {}, "after_dtypes": {}}
 		for col in working.columns:
 			stats["before_dtypes"][str(col)] = str(working[col].dtype)
 			stats["conversions"][str(col)] = {"action": "skipped", "reason": "convert_types_disabled"}
 			stats["after_dtypes"][str(col)] = str(working[col].dtype)
 		return working, stats
-	stats: Dict[str, Any] = {"conversions": {}, "before_dtypes": {}, "after_dtypes": {}}
-
 	# NEW: Use schema-based type fixing if schema is provided
-	if config and "schema" in config and "fields" in config["schema"]:
-		schema_fields = config["schema"]["fields"]
+	schema_config = config.get("schema") if isinstance(config, dict) else None
+	if isinstance(schema_config, dict) and "fields" in schema_config:
+		schema_fields = schema_config["fields"]
 		working, schema_stats = apply_schema_based_type_fixes(working, schema_fields)
 		stats.update(schema_stats)
 	else:
